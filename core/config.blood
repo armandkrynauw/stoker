@@ -1,0 +1,30 @@
+/// What the owner chose. The window writes it and the helper reads it.
+namespace core
+
+/// A repository whose jobs run here, and what each of its runners gets.
+@derive(std.Json, Eq)
+pub struct Repo {
+    pub name: str
+    pub ready: u64 = 0
+    pub cpus: u64 = 2
+    pub memory_gb: u64 = 2
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum Look { System, Light, Dark }
+
+@derive(std.Json, Eq)
+pub struct Config {
+    pub repos: Vec<Repo> = []
+    pub max: u64 = 3
+    pub on_battery: bool = false
+    pub awake: bool = true
+    pub paused: bool = false
+    pub look: Look = .System
+}
+
+pub fn Config.has(c: Config, name: str) -> bool { c.repos.any { r => r.name == name } }
+pub fn Config.find(c: Config, name: str) -> Option<Repo> {
+    for r in c.repos { if r.name == name { return .Some(r.clone()) } }
+    .None
+}

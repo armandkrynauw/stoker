@@ -1,0 +1,149 @@
+/// Programs, files, the token and the Mac itself.
+namespace engine
+
+@derive(Show)
+pub struct Trouble { said: str }
+
+pub bundle World = { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc }
+
+fn trouble(said: str) -> Trouble { Trouble { said: said.clone() } }
+
+/// Runs a program and answers what it printed.
+fn run(program: str, args: Vec<str>, seconds: u64 = 20) -> str needs { std.sys.Process } fails { Trouble } {
+    let cmd = std.sys.command(program)
+    for a in args { cmd.args.push(a.clone()) }
+    cmd.timeout_ns = seconds * 1_000_000_000
+    let out = try { std.sys.run_bytes(cmd, 16_000_000)? } catch { std.sys.IoError { .. } => fail trouble("Cannot run $program") }
+    if out.timed_out { fail trouble("$program took longer than $seconds seconds") }
+    if out.status != .Code(0u8) { fail trouble(last_line(std.text.from_utf8(out.stderr) ?? "")) }
+    std.text.from_utf8(out.stdout) ?? ""
+}
+
+/// Like `run`, with a secret on standard input so that no process list or file holds it.
+fn run_secret(program: str, args: Vec<str>, secret: str, seconds: u64 = 30) -> str needs { std.sys.Process } fails { Trouble } {
+    let cmd = std.sys.command(program)
+    for a in args { cmd.args.push(a.clone()) }
+    cmd.timeout_ns = seconds * 1_000_000_000
+    let out = try {
+        let child = std.sys.spawn_stdin(cmd)?
+        child.write_all(secret) ?? ()
+        child.close()?
+    } catch { std.sys.IoError { .. } => fail trouble("Cannot run $program") }
+    if out.status != .Code(0u8) { fail trouble(last_line(out.stderr)) }
+    out.stdout.clone()
+}
+
+fn last_line(s: str) -> str {
+    let last = "It gave no reason."
+    for l in s.lines() { if !l.trim().is_empty() { last = l.trim() } }
+    last
+}
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+fn seconds_of(stamp: str) -> i64 { try { std.time.parse_rfc3339(stamp)?.ns / 1_000_000_000 } catch { std.Malformed { .. } => 0 } }
+
+// Files
+
+pub fn home() -> str needs { std.sys.Env } {
+    let set = std.sys.Env.var("STOKER_HOME") ?? ""
+    if !set.is_empty() { return set }
+    "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Stoker"
+}
+
+fn read<T: std.Json>(path: str) -> Option<T> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? ""
+    try { .Some(std.json.decode<T>(text)?) } catch { std.json.Bad { .. } => .None }
+}
+
+/// Replaces the whole file at once, so a reader never sees half of it.
+fn save<T: std.Json>(path: str, what: T) needs { std.sys.Fs } {
+    std.sys.Fs.write_atomic(path, std.json.encode(what)) ?? ()
+}
+
+pub fn read_state() -> core.State needs { std.sys.Fs, std.sys.Env } { read<core.State>("${home()}/state.json") ?? core.State {} }
+
+pub fn make_home() needs { std.sys.Fs, std.sys.Env } {
+    for d in ["orders", "images", "disks", "machines", "logs", "setup", "cache"] {
+        std.sys.Fs.make_dir_all("${home()}/$d") ?? ()
+    }
+}
+
+pub fn send_order(o: core.Order) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } { save("${home()}/orders/${std.sys.Clock.wall().ns}.json", o) }
+
+/// Whether the helper has yet to see something that was clicked.
+pub fn orders_wait() -> bool needs { std.sys.Fs, std.sys.Env } { !(std.sys.Fs.list("${home()}/orders") ?? []).is_empty() }
+
+fn take_orders() -> Vec<core.Order> needs { std.sys.Fs, std.sys.Env } {
+    let orders: Vec<core.Order> = []
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list("${home()}/orders") ?? [] { if e.name.ends_with(".json") { names.push(e.name.clone()) } }
+    names.sort()
+    for n in names {
+        let path = "${home()}/orders/$n"
+        if read<core.Order>(path) is .Some(o) { orders.push(move o) }
+        std.sys.Fs.remove(path) ?? ()
+    }
+    orders
+}
+
+fn size_mb(path: str) -> u64 needs { std.sys.Process } {
+    std.num.parse_u64((run("/bin/sh", ["-c", "du -sm \"$$0\" 2>/dev/null | cut -f1", path.clone()]) ?? "").trim()) ?? 0
+}
+
+pub fn setup_path(repo: str) -> str needs { std.sys.Env } { "${home()}/setup/${core.slug(repo)}.sh" }
+pub fn setup_script(repo: str) -> str needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.read_text(setup_path(repo)) ?? "" }
+
+/// Tells one version of a setup script from another.
+fn mark(text: str) -> u64 {
+    let h: u64 = 1469598103
+    for i in 0..text.len() { h = ((h ^ text.byte(i).to_u64()) * 16777619) % 4294967291 }
+    h
+}
+
+// The token
+
+const SERVICE: str = "Stoker"
+const ACCOUNT: str = "github"
+
+pub fn token() -> str needs { ui.desktop.CredentialHost, std.sys.Env } {
+    if std.sys.Env.var("STOKER_TOKEN") is .Some(t) { return t.clone() }
+    try { std.text.from_utf8(ui.desktop.CredentialHost.get(SERVICE, ACCOUNT)?)? } catch {
+        ui.desktop.CredentialError.NotFound => ""
+        _ => ""
+    }
+}
+
+pub fn keep_token(t: str) -> bool needs { ui.desktop.CredentialHost } {
+    try { ui.desktop.CredentialHost.set(SERVICE, ACCOUNT, t)?; true } catch { _ => false }
+}
+
+pub fn forget_token() needs { ui.desktop.CredentialHost } {
+    try { ui.desktop.CredentialHost.delete(SERVICE, ACCOUNT)? } catch { _ => () }
+}
+
+// The Mac
+
+/// What a new runner must leave for everything else.
+const MEMORY_LEFT_GB: u64 = 4
+
+fn largest(c: core.Config) -> u64 {
+    let most: u64 = 0
+    for r in c.repos { most = std.num.max(most, r.memory_gb) }
+    most
+}
+
+/// Why the Mac should not take on more work, or empty.
+fn hold_reason(c: core.Config) -> str needs { World } {
+    if !c.on_battery && (run("/usr/bin/pmset", ["-g", "batt"]) ?? "").contains("'Battery Power'") { return "On battery" }
+    // What macOS could hand out now, as a percentage of all memory.
+    let left = std.num.parse_u64((run("/usr/sbin/sysctl", ["-n", "kern.memorystatus_level"]) ?? "").trim()) ?? 100
+    let all_gb = (std.num.parse_u64((run("/usr/sbin/sysctl", ["-n", "hw.memsize"]) ?? "").trim()) ?? 0) / 1_073_741_824
+    if all_gb > 0 && all_gb * left / 100 < largest(c) + MEMORY_LEFT_GB { return "Low on memory" }
+    let free = (run("/bin/sh", ["-c", "df -k / | awk 'NR==2 {print $4}'"]) ?? "").trim()
+    if (std.num.parse_u64(free) ?? 99_000_000) < 8_000_000 { return "Low on disk space" }
+    ""
+}
+
+/// Stops idle sleep for the next 90 seconds. Asking again before then keeps the Mac awake, and a crash lets it sleep.
+fn stay_awake() needs { std.sys.Process } { let _ = run("/bin/sh", ["-c", "/usr/bin/caffeinate -i -t 90 >/dev/null 2>&1 &"]) ?? "" }

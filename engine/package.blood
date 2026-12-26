@@ -1,0 +1,14 @@
+Package {
+    name: "engine"
+    deps: [
+        Dep { name: "core" }
+        Dep { name: "store", caps: [.Clock] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["stoker_machine"]
+        macos: Link { c_sources: ["native/machine.m"], c_flags: ["-fobjc-arc"], frameworks: ["Foundation", "Virtualization"] }
+    }
+}

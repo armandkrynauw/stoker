@@ -1,0 +1,33 @@
+/// Newer versions of Stoker itself.
+namespace core
+
+@derive(std.Json, Eq, Copy)
+pub enum Offer { Nothing, Ready, Failed }
+
+/// What the last look for a new version found.
+@derive(std.Json, Eq)
+pub struct Update {
+    pub offer: Offer = .Nothing
+    /// The version that is ready to install, and the page that says what changed.
+    pub version: str = ""
+    pub url: str = ""
+    pub why: str = ""
+    pub at: i64 = 0
+}
+
+/// The three numbers of `1.2.3` or `v1.2.3`.
+fn numbers(version: str) -> Option<[u64; 3]> {
+    let parts = (if version.starts_with("v") { version[1..].clone() } else { version.clone() }).split(".")
+    if parts.len() != 3 { return .None }
+    let out: [u64; 3] = [0; 3]
+    for i in 0..3u64 { out[i] = try { std.num.parse_u64(parts[i])? } catch { _ => return .None } }
+    .Some(out)
+}
+
+/// Whether `offered` comes after `mine`. Anything that is not a version never does, so nobody is taken back or to a trial build.
+pub fn is_newer(offered: str, mine: str) -> bool {
+    let .Some(a) = numbers(offered) else { return false }
+    let .Some(b) = numbers(mine) else { return false }
+    for i in 0..3u64 { if a[i] != b[i] { return a[i] > b[i] } }
+    false
+}

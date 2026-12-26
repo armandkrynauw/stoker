@@ -1,0 +1,14 @@
+/// One program, four jobs: the window, the helper that runs in the background, an image build, and one Linux machine.
+namespace stoker
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, std.os.Libc, engine.Virtualization, ui.desktop.CredentialHost.Live, ui.desktop.KeychainSys } {
+        let args = std.os.args()
+        if args.len() >= 1 && args[0] == "helper" { return engine.help() }
+        if args.len() >= 1 && args[0] == "machine" { return engine.host_machine(args[1..].to_vec()) }
+        if args.len() >= 2 && args[0] == "image" { return engine.build_image(args[1]) }
+        if args.len() == 1 && args[0] == "version" { return engine.say_version() }
+        if args.len() >= 2 && args[0] == "picture" { return shoot(args[1..].to_vec()) }
+        open_window()
+    }
+}

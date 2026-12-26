@@ -1,0 +1,89 @@
+/// Installs newer versions of Stoker from its releases on GitHub.
+namespace engine
+
+const SOURCE: str = "armandkrynauw/stoker"
+const PACKAGE: str = "Stoker.zip"
+const LOOK_SECONDS: i64 = 3600
+
+/// The app this program is part of, or empty for a development copy.
+fn app_folder() -> str needs { std.os.Libc } {
+    let me = self_path()
+    let inside = "/Contents/MacOS/stoker"
+    if me.ends_with(".app$inside") { me[0..me.len() - inside.len()].clone() } else { "" }
+}
+
+fn version_of(app: str) -> str needs { std.sys.Process } { (run("/usr/bin/plutil", ["-extract", "CFBundleShortVersionString", "raw", "-o", "-", "$app/Contents/Info.plist"]) ?? "").trim() }
+
+/// Looks for a newer release, and has it downloaded and checked before it is offered.
+fn look_for_update(had: core.Update, token: str) -> core.Update needs { World } {
+    let app = app_folder()
+    try {
+        let r = newest_release(token)?
+        let version = r.tag_name.replace("v", "")
+        if !core.is_newer(version, version_of(app)) { return core.Update { at: now() } }
+        if had.offer == .Ready && had.version == version { return core.Update { at: now(), ..had.clone() } }
+        fetch_update(r, app, version, token)?
+        core.Update { offer: .Ready, version, url: owned(r.html_url), at: now() }
+    } catch { Trouble { said } => core.Update { offer: .Failed, why: said.clone(), at: now() } }
+}
+
+fn newest_release(token: str) -> GhRelease needs { World } fails { Trouble } {
+    let said = try { github("GET", "/repos/$SOURCE/releases/latest", "", token)? } catch { Trouble { said } => fail trouble(if said.contains("no access") { "The token cannot read Stoker's releases." } else { said.clone() }) }
+    understand<GhRelease>(said)?
+}
+
+fn staged() -> str needs { std.sys.Env } { "${home()}/update/Stoker.app" }
+
+fn fetch_update(r: GhRelease, app: str, version: str, token: str) needs { World } fails { Trouble } {
+    let dir = "${home()}/update"
+    std.sys.Fs.remove_tree(dir) ?? ()
+    std.sys.Fs.make_dir_all(dir) ?? ()
+    for a in r.assets {
+        if a.name != PACKAGE { continue }
+        let args: Vec<str> = ["-fsSL", "-m", "120", "--config", "-", "-H", "Accept: application/octet-stream", "-o", "$dir/$PACKAGE", a.url.clone()]
+        let _ = run_secret("/usr/bin/curl", args, "header = \"Authorization: Bearer $token\"\n", 130)?
+        let sum = run("/usr/bin/shasum", ["-a", "256", "$dir/$PACKAGE"])?
+        let want = (a.digest ?? "").replace("sha256:", "")
+        if want.len() != 64 || !sum.starts_with(want) { fail trouble("Version $version did not arrive whole.") }
+        let _ = run("/usr/bin/ditto", ["-x", "-k", "$dir/$PACKAGE", dir.clone()], 60)?
+        std.sys.Fs.remove("$dir/$PACKAGE") ?? ()
+        check_update(app, version)?
+        return
+    }
+    fail trouble("Version $version has no download for this Mac.")
+}
+
+/// Only an app that the same developer signed, and that starts, may take this one's place.
+fn check_update(app: str, version: str) needs { World } fails { Trouble } {
+    let team = run("/bin/sh", ["-c", "codesign -dv \"$$0\" 2>&1 | sed -n 's/^TeamIdentifier=//p'", app.clone()])?.trim()
+    if team.len() != 10 { fail trouble("This copy of Stoker is not signed, so it cannot check a new version. Install it by hand.") }
+    let must = "-R=identifier \"local.stoker\" and anchor apple generic and certificate leaf[subject.OU] = \"$team\""
+    try { let _ = run("/usr/bin/codesign", ["--verify", "--deep", "--strict", must, staged()])? } catch { Trouble { .. } => fail trouble("Version $version is not signed by Stoker's developer.") }
+    let says = run("${staged()}/Contents/MacOS/stoker", ["version"]) ?? ""
+    if says.trim() != version { fail trouble("Version $version does not start on this Mac.") }
+}
+
+/// Puts the checked version in this one's place. The helper then sees that its own file changed and starts again; machines keep running.
+fn install_update(u: core.Update) -> core.Update needs { World } {
+    let app = app_folder()
+    let old = "${home()}/update/old.app"
+    if u.offer != .Ready || app.is_empty() { return u.clone() }
+    try {
+        check_update(app, u.version)?
+        let _ = run("/bin/mv", [app.clone(), old.clone()])?
+        try { let _ = run("/bin/mv", [staged(), app.clone()])? } catch { Trouble { said } => { let _ = run("/bin/mv", [old.clone(), app.clone()])?; fail trouble(said) } }
+        std.sys.Fs.remove_tree(old) ?? ()
+        core.Update { at: now() }
+    } catch { Trouble { said } => core.Update { offer: .Failed, why: "Version ${u.version} could not be installed. $said", at: now() } }
+}
+
+/// When this program's file was last replaced.
+pub fn own_age() -> i64 needs { std.sys.Fs, std.os.Libc } { changed_at(self_path()) }
+
+/// Opens the window of the version that is installed now, once this one has closed.
+pub fn open_again() needs { World } { let _ = run("/bin/sh", ["-c", "(sleep 1; /usr/bin/open -n \"$$0\") >/dev/null 2>&1 &", app_folder()]) ?? "" }
+
+pub fn say_version() -> u8 needs { World, std.sys.Stdio } {
+    std.sys.Stdio.write_out("${version_of(app_folder())}\n") ?? ()
+    0u8
+}

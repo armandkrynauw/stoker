@@ -1,0 +1,115 @@
+/// The window: shows what the helper last wrote down, and carries out what is clicked.
+namespace stoker
+
+const WIDE: f32 = 980.0
+const TALL: f32 = 680.0
+/// How many finished jobs the lists hold.
+const JOBS_LISTED: u64 = 100
+
+impl ui.App<Msg> for Model {
+    fn draw(m: Model, mut v: ui.View<Msg>) { draw(m, mut v) }
+    fn on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut m, msg.clone(), mut cmds) }
+}
+
+fn shell(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window_with(ui.app.MAIN, "Stoker", ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.app.Size.new(WIDE, TALL), min: .Some(ui.app.Size.new(780.0, 480.0)) }
+        theme: if m.light() { .Light } else { .Dark }
+        capacity: 4000
+    })
+}
+
+fn window_draw(_w: ui.app.Main, m: Model, mut v: ui.View<Msg>) { draw(m, mut v) }
+
+fn open_window() -> u8 needs { engine.World, ui.WindowHost, ui.desktop.CredentialHost } {
+    engine.make_home()
+    let ended = try { provide { sql.sqlite.Open(engine.database_path(), .{}) } { try { engine.prepare_database()?; run_window(Model { cfg: store.config()? }); "" } catch {
+        engine.Trouble { said } => said.clone()
+        e => engine.database_trouble(e)
+    } } } catch { e => engine.database_trouble(e) }
+    if !ended.is_empty() { show_blocked(ended) }
+    0u8
+}
+
+fn run_window(move m: Model) needs { engine.World, engine.Kept, ui.WindowHost, ui.desktop.CredentialHost } {
+    refresh(mut m)
+    m.page = m.home()
+    engine.install_helper()
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    r.set_idle_wait_ms(1000)
+    let shown = 0i64
+    let age = engine.own_age()
+    let open = m.page.clone()
+    while r.next(mut m, shell, window_draw, on) {
+        let did = !m.todo.is_empty() || m.page != open
+        open = m.page.clone()
+        for t in std.mem.take(mut m.todo) { carry_out(t, mut m) }
+        if !did && engine.now() == shown { continue }
+        refresh(mut m)
+        if m.installing && engine.own_age() != age { engine.open_again(); break }
+        if m.st.update.offer == .Failed { m.installing = false }
+        shown = m.now
+        let _ = r.send(mut m, ui.app.MAIN, .Tick, on)
+    }
+}
+
+/// Says why Stoker cannot work, when it cannot even read its settings.
+fn show_blocked(reason: str) needs { engine.World, ui.WindowHost } {
+    let m = Model { blocked: reason.clone(), mac_light: engine.is_light() }
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    while r.next(mut m, shell, window_draw, on) {}
+}
+
+fn refresh(mut m: Model) needs { engine.World, engine.Kept } {
+    m.now = engine.now()
+    // What was just clicked stays on screen until the helper has seen it.
+    if !engine.orders_wait() { m.st = engine.read_state() }
+    m.mac_light = engine.is_light()
+    try { read_jobs(mut m)? } catch { e => m.note = engine.database_trouble(e) }
+    let repo = match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
+    m.script = if repo.is_empty() { "" } else { engine.setup_script(repo) }
+    m.log = if m.page is .Job(id) { core.log_part(engine.log_end("job-$id", 400), 30) } else if repo.is_empty() { [] } else { engine.log_end("image-${core.slug(repo)}", 12) }
+}
+
+/// Reads finished jobs, but only when there is a new one or another page asks for more.
+fn read_jobs(mut m: Model) needs { engine.Kept, std.sys.Process } fails { sql.Error } {
+    if m.read != .Some(m.st.kept) {
+        m.recent = store.recent_jobs(JOBS_LISTED)?
+        m.past = []
+        m.read = .Some(m.st.kept)
+    }
+    if m.page == .Statistics && m.past.is_empty() {
+        m.ahead = engine.ahead_of_utc()
+        m.past = store.past_since(core.first_day(m.now, m.ahead, 30))?
+    }
+    if m.page is .Job(id) {
+        if m.opened is .Some(had) { if had.id == id { return } }
+        m.opened = store.job(id)?
+    } else { m.opened = .None }
+}
+
+fn carry_out(t: Task, mut m: Model) needs { engine.World, engine.Kept, ui.desktop.CredentialHost } {
+    match t {
+        .Save => try { store.keep_config(m.cfg)? } catch { e => m.note = engine.database_trouble(e) }
+        .Order(o) => engine.send_order(o)
+        .Visit(url) => engine.visit(url)
+        .EditScript(repo) => engine.edit_script(repo)
+        .Copy(text) => engine.copy(text)
+        .PasteToken => {
+            let copied = engine.pasted()
+            if !core.is_token(copied) { m.note = "The clipboard has no GitHub token. Copy the token first."; return }
+            if !engine.keep_token(copied) { m.note = "The Keychain did not accept the token."; return }
+            engine.copy("")
+            m.st.token = true
+            m.st.problem = ""
+            engine.send_order(core.Order { verb: .Refresh })
+        }
+        .ForgetToken => {
+            engine.forget_token()
+            m.st.token = false
+            engine.send_order(core.Order { verb: .Refresh })
+        }
+    }
+}

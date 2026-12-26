@@ -1,68 +1,56 @@
-# Stoker
+<div align="center">
+  <p><img src="assets/icon/icon.svg" width="128" alt="A furnace with a fire behind its bars"><br><b>Stoker</b><br>Burn your Mac, not your CI credits.</p>
+  <h1></h1>
+</div>
 
-Keeps your GitHub Actions runners fed.
+Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Every job gets a fresh Linux machine with Docker, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 14 or later.
 
-Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Each job gets a fresh Linux machine with Docker, which is deleted when the job ends. More machines start when jobs wait, up to a limit you choose.
+![The Stoker window with two busy runners, one waiting job and the last results](docs/window.png)
 
-![The Stoker window with two busy runners, one waiting job and the last five results](docs/window.png)
+> [!WARNING]
+> Only use Stoker for private repositories. In a public one, anybody who opens a pull request can run code on your Mac's runners.
 
-It needs an Apple silicon Mac with macOS 14 or later. It does not need Docker Desktop, OrbStack or any other app: the machines run on Apple's Virtualization framework.
+## Install
+
+```sh
+curl -fsSL -o /tmp/Stoker.zip https://github.com/armandkrynauw/stoker/releases/latest/download/Stoker.zip
+ditto -x -k /tmp/Stoker.zip /Applications
+open /Applications/Stoker.app
+```
+
+Updates show up in the app. To build from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Set up
 
-1. Run `./install.sh`, then open Stoker from Applications. Building needs [Blood](https://github.com/anomalyco/blood) 0.0.23 and Xcode's command line tools.
-2. Choose **Create token on GitHub**. The page opens with the two permissions filled in: Actions to read, Administration to write. Pick the repositories, create the token and copy it.
-3. Choose **Paste token**, then pick a repository. Its first image takes about three minutes, because Ubuntu is downloaded once.
-4. Send a job to your Mac in the workflow:
+The window takes you through these steps:
+
+1. Choose **Create token on GitHub**. Pick your repositories, create the token and copy it. The permissions are already filled in.
+2. Choose **Paste token**, then pick a repository. Preparing its first image takes about three minutes.
+3. Send a job to your Mac by changing one line in the workflow:
 
 ```yaml
 runs-on: stoker
 ```
 
-Only use it for private repositories. In a public one, anybody who opens a pull request can run code on your Mac's runners.
+## What your jobs get
 
-## Setup scripts
+Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Python and C build tools. If they need more, open the repository and choose **Write script**. The script runs once, as root, while the image is prepared.
 
-Every machine has Ubuntu 24.04, Docker with Compose and Buildx, Git, Python and C build tools. If a repository's jobs need more, choose **Edit setup script** in Settings. The script runs once as root while the image is prepared, and saving it prepares a new image. The machines are ARM64, so download ARM64 packages.
+## Good to know
 
-## What to expect
+- **Memory.** None while idle, and up to 2 GB for each running job. You can change the limit.
+- **Start time.** A job waits a few seconds for its machine. Set **Kept ready** to skip the wait.
+- **Battery.** Jobs wait until you plug in, unless you allow them.
+- **Sleep.** The Mac stays awake during jobs, unless you close the lid.
+- **Token.** It stays in your Keychain.
+- **Network.** Jobs reach the internet, but not your Mac or local network. A job with `sudo` can undo that, so only run code you trust.
 
-- A new machine is ready in about 5 seconds. One is kept ready, so most jobs start at once.
-- An idle machine uses about 1.3 GB of the Mac's memory. A busy one uses up to its limit.
-- No new machine starts on battery, when it would leave less than 4 GB of memory for everything else, or with less than 8 GB of free disk space.
-- The Mac stays awake while a job runs, unless you close the lid.
-- Closing the window changes nothing. A helper runs in the background and starts at login.
+## Uninstall
 
-## Where things are kept
-
-The token is in your Keychain, and never in a file or a process list. Everything else is in `~/Library/Application Support/Stoker`: settings, setup scripts, logs and disks.
-
-Machines reach the internet, but not your Mac or your local network. The firewall for that is inside the machine, so it stops accidents rather than an attacker: a job can use `sudo`.
-
-To remove Stoker, choose **Remove** under GitHub token in Settings, then run:
+Choose **Remove** beside the token in Settings, then run:
 
 ```sh
 launchctl bootout gui/$(id -u)/local.stoker.helper
 rm ~/Library/LaunchAgents/local.stoker.helper.plist
 rm -r ~/Library/Application\ Support/Stoker /Applications/Stoker.app
 ```
-
-## Work on it
-
-| Command | What it does |
-| --- | --- |
-| `./dev.sh` | Builds a signed development copy at `.build/stoker`. |
-| `blood test` | Runs the tests of the scaling rules and of what clicks do. |
-| `.build/stoker picture out.png` | Draws the window with sample data. Add `light`, `settings`, `welcome`, `choose`, `quiet`, `hold`, `failed`, `narrow`, `wide` or `click=x,y`. |
-| `bun test/github.ts` | Starts a fake GitHub on port 4777. Queue jobs with `curl 'localhost:4777/queue?names=a,b'`. |
-
-To try the helper against the fake GitHub, give it a folder of its own and copy `test/runner.sh` to `setup/test-demo.sh` in it:
-
-```sh
-export STOKER_HOME=/tmp/stoker STOKER_API=http://localhost:4777 STOKER_TOKEN=good
-mkdir -p $STOKER_HOME/setup && cp test/runner.sh $STOKER_HOME/setup/test-demo.sh
-echo '{"repos":["test/demo"]}' > $STOKER_HOME/config.json
-.build/stoker helper
-```
-
-`plan.blood` decides when runners start and stop, and touches nothing. `helper.blood` carries that out, `machines.blood` runs the Linux machines, and `app.blood` with the two page files is the window.

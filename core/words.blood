@@ -1,0 +1,30 @@
+/// Numbers and times as people say them.
+namespace core
+
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// "42s", "3m 05s" or "2h 10m".
+pub fn span(seconds: i64) -> str {
+    let s = std.num.max(0i64, seconds)
+    if s < 60 { "${s}s" } else if s < 3600 { "${s / 60}m ${two(s % 60)}s" } else { "${s / 3600}h ${two(s / 60 % 60)}m" }
+}
+
+fn many(n: i64, one: str) -> str { if n == 1 { "$n $one" } else { "$n ${one}s" } }
+
+/// "just now", "5 minutes ago" or "2 days ago".
+pub fn ago(seconds: i64) -> str {
+    if seconds < 60 { "just now" } else if seconds < 3600 { "${many(seconds / 60, "minute")} ago" }
+    else if seconds < 86400 { "${many(seconds / 3600, "hour")} ago" } else { "${many(seconds / 86400, "day")} ago" }
+}
+
+/// "in 5 days", for something that is still to come.
+pub fn within(seconds: i64) -> str {
+    if seconds < 3600 { "in ${many(std.num.max(1i64, seconds / 60), "minute")}" } else if seconds < 86400 { "in ${many(seconds / 3600, "hour")}" }
+    else { "in ${many(seconds / 86400, "day")}" }
+}
+
+/// "840 MB" or "2.3 GB".
+pub fn size(mb: u64) -> str { if mb < 1000 { "$mb MB" } else { "${mb / 1024}.${mb % 1024 * 10 / 1024} GB" } }
+
+/// "$4.05".
+pub fn dollars(cents: i64) -> str { "$$${cents / 100}.${two(cents % 100)}" }

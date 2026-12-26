@@ -1,0 +1,64 @@
+/// The database's shape, one version at a time. A released version never changes: add the next one instead.
+namespace store
+
+const MIGRATIONS: [sql.Migration; 1] = [
+    sql.Migration { version: 1, name: "settings, repositories and jobs", up: r#"
+        create table settings (
+            id integer primary key check (id = 1),
+            max_runners integer not null,
+            on_battery integer not null,
+            keep_awake integer not null,
+            paused integer not null,
+            look text not null
+        );
+        create table repositories (
+            name text primary key,
+            place integer not null,
+            ready integer not null,
+            cpus integer not null,
+            memory_gb integer not null
+        );
+        create table jobs (
+            id integer primary key,
+            repository text not null,
+            name text not null,
+            workflow text not null,
+            branch text not null,
+            url text not null,
+            outcome text not null,
+            started_at integer not null,
+            waited integer not null,
+            took integer not null,
+            memory_gb integer not null,
+            most_memory_mb integer not null
+        );
+        create index jobs_by_start on jobs (started_at);
+        create table steps (
+            job integer not null references jobs (id) on delete cascade,
+            place integer not null,
+            name text not null,
+            outcome text not null,
+            started_at integer not null,
+            took integer not null,
+            primary key (job, place)
+        );
+        create table samples (
+            job integer not null references jobs (id) on delete cascade,
+            at integer not null,
+            cpu integer not null,
+            memory_mb integer not null,
+            primary key (job, at)
+        );
+    "# },
+]
+
+pub const NEWEST: i64 = 1
+
+/// The version of the open database, or 0 for an empty one.
+pub fn version() -> i64 needs { sql.Db } fails { sql.Error } {
+    if sql"select count(*) from sqlite_master where name = 'schema_migrations'".scalar<i64>()? == 0 { return 0 }
+    sql"select coalesce(max(version), 0) from schema_migrations".scalar<i64>()?
+}
+
+/// Brings the database to the newest version. Each step is kept whole or not at all.
+pub fn migrate() needs { sql.Db } fails { sql.Error } { let _ = sql.migrate(MIGRATIONS)? }

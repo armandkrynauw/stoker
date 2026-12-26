@@ -1,0 +1,24 @@
+/// Text in the few sizes the window uses.
+namespace stoker
+
+const REG: u8 = 0u8
+const MED: u8 = 1u8
+const SEMI: u8 = 2u8
+
+fn say(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    v.text(key, text, v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) }))
+}
+
+/// One line that ends in an ellipsis when it does not fit.
+fn line(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    v.text_box(key, text, .Fill, .Fixed(size * 1.45), v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) }))
+}
+
+/// Text that ends at the right edge of a column.
+fn right(mut v: ui.View<Msg>, key: str, text: str, w: f32, color: ui.Color) {
+    v.text_box(key, text, .Fixed(w), .Hug, v.style(ui.Style { font: ui.Font.sized(12.5, REG), color: .Some(color), text_align: .Some(.Right) }))
+}
+
+fn glyph(mut v: ui.View<Msg>, key: str, name: str, size: f32, ink: ui.Color) {
+    v.icon(key, name, ui.Size { w: size, h: size }, ui.IconSpec { weight: 1u8, tint: .Color { color: ink } })
+}
