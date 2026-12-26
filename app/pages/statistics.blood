@@ -35,10 +35,17 @@ fn total(mut v: ui.View<Msg>, key: str, name: str, value: str, note: str, ink: u
     }
 }
 
-/// One bar for each day, with the failed jobs at the bottom.
+/// How jobs ended, from the top of a bar to its bottom, with the colour of each part.
+fn endings(d: core.Day, p: Pal) -> [(str, u64, ui.Color); 3] { [("passed", d.passed, p.accent.with_alpha(0.55)), ("cancelled", d.cancelled, p.soft.with_alpha(0.6)), ("failed", d.failed, p.red)] }
+
+/// One bar for each day, and what they add up to in words.
 fn day_bars(days: Vec<core.Day>, p: Pal, mut v: ui.View<Msg>) {
     let most: u64 = 1
-    for d in days { most = std.num.max(most, d.all()) }
+    let sum = core.Day {}
+    for d in days {
+        most = std.num.max(most, d.all())
+        sum = core.Day { passed: sum.passed + d.passed, failed: sum.failed + d.failed, cancelled: sum.cancelled + d.cancelled }
+    }
     section(mut v, "days", "Jobs each day", p) { mut v =>
         v.col("in", ui.Box { h: .Hug, gap: 8.0, pad: ui.Insets.all(16.0) }) { mut v =>
             v.row("bars", ui.Box { h: .Fixed(BARS_H), gap: if days.len() > 10 { 5.0 } else { 36.0 } }) { mut v =>
@@ -49,9 +56,7 @@ fn day_bars(days: Vec<core.Day>, p: Pal, mut v: ui.View<Msg>) {
                         v.space()
                         if d.all() == 0 { v.rect("none", ui.Box { style: v.style(ui.Style { bg: .Some(p.line), radius: 1.0 }), w: .Fill, h: .Fixed(2.0) }) }
                         v.col("bar", ui.Box { style: v.style(ui.Style { radius: 3.0, clip_children: true }), h: .Hug }) { mut v =>
-                            let good = d.passed + d.cancelled
-                            if good > 0 { v.rect("good", ui.Box { style: v.style(ui.Style { bg: .Some(p.accent.with_alpha(0.55)) }), w: .Fill, h: .Fixed(good.to_f32() * one) }) }
-                            if d.failed > 0 { v.rect("failed", ui.Box { style: v.style(ui.Style { bg: .Some(p.red) }), w: .Fill, h: .Fixed(d.failed.to_f32() * one) }) }
+                            for (name, count, ink) in endings(d, p) { if count > 0 { v.rect(name, ui.Box { style: v.style(ui.Style { bg: .Some(ink) }), w: .Fill, h: .Fixed(count.to_f32() * one) }) } }
                         }
                     }
                 }
@@ -59,6 +64,14 @@ fn day_bars(days: Vec<core.Day>, p: Pal, mut v: ui.View<Msg>) {
             v.row("ends", ui.Box { h: .Hug, align: .Center }) { mut v =>
                 line(mut v, "first", "${days.len() - 1} days ago", 12.0, REG, p.soft)
                 say(mut v, "last", "Today", 12.0, REG, p.soft)
+            }
+            v.row("key", ui.Box { h: .Hug, gap: 18.0, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                for (name, count, ink) in endings(sum, p) {
+                    v.row(name, ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                        v.rect("mark", ui.Box { style: v.style(ui.Style { bg: .Some(ink), radius: 2.0 }), w: .Fixed(9.0), h: .Fixed(9.0) })
+                        say(mut v, "t", "$count $name", 12.0, REG, p.text)
+                    }
+                }
             }
         }
     }
