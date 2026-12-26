@@ -35,7 +35,7 @@ Every machine has Ubuntu 24.04, Docker with Compose and Buildx, Git, Python and 
 
 ## Where things are kept
 
-The token is in your Keychain, and never in a file or a process list. Everything else is in `~/Library/Application Support/Stoker`: settings, setup scripts, logs and disks.
+The token is in your Keychain, and never in a file or a process list. Everything else is in `~/Library/Application Support/Stoker`: the database with settings and finished jobs, setup scripts, logs and disks.
 
 Machines reach the internet, but not your Mac or your local network. The firewall for that is inside the machine, so it stops accidents rather than an attacker: a job can use `sudo`.
 
@@ -52,7 +52,8 @@ rm -r ~/Library/Application\ Support/Stoker /Applications/Stoker.app
 | Command | What it does |
 | --- | --- |
 | `./scripts/dev.sh` | Builds a signed development copy at `.build/stoker`. |
-| `blood test` | Runs the tests of the scaling rules and of what clicks do. |
+| `./scripts/check.sh` | Runs every check that CI runs: the compiler, tests, lint, a release build, and a real update from one signed app to the next. |
+| `blood test` | Runs only the quick tests. |
 | `.build/stoker picture out.png` | Draws the window with sample data. The list of pages and options is at the top of `app/pictures.blood`. |
 | `bun tests/github.ts` | Starts a fake GitHub on port 4777. Queue jobs with `curl 'localhost:4777/queue?names=a,b'`. |
 
@@ -61,8 +62,14 @@ To try the helper against the fake GitHub, give it a folder of its own and copy 
 ```sh
 export STOKER_HOME=/tmp/stoker STOKER_API=http://localhost:4777 STOKER_TOKEN=good
 mkdir -p $STOKER_HOME/setup && cp tests/runner.sh $STOKER_HOME/setup/test-demo.sh
-echo '{"repos":[{"name":"test/demo"}]}' > $STOKER_HOME/config.json
-.build/stoker helper
+.build/stoker helper &
+sqlite3 $STOKER_HOME/stoker.db "insert into repositories values ('test/demo', 0, 1, 2, 4)"
 ```
+
+## Release
+
+Run the **Release** workflow on GitHub and pick `patch`, `minor` or `major`, or run `./scripts/release.sh minor` on a Mac where `gh` is signed in. Both check `main`, build and sign the app, commit the new version and publish it. Every copy of Stoker offers it within an hour.
+
+The workflow needs two secrets: `SIGNING_CERTIFICATE`, the certificate and its key exported from Keychain Access as a `.p12` file and encoded with `base64 -i`, and `SIGNING_PASSWORD`, the password you gave that file. Always sign with a certificate of the same Apple team, because Stoker refuses an update from any other.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) says how the code is divided and how its processes talk.

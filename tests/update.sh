@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 t="$(mktemp -d)"; export STOKER_HOME="$t/home" STOKER_API=http://localhost:4778 STOKER_TOKEN=good PORT=4778 RELEASE_DIR="$t/release"
-stop() { kill ${helper:-} ${web:-} 2>/dev/null || true; rm -rf "$t"; }
+stop() { kill ${helper:-} ${web:-} 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$t"; }
 trap stop EXIT
 mkdir -p "$t/apps" "$t/release"
 app() { # $1: where, $2: version

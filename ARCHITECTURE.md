@@ -9,20 +9,31 @@ Each package may only use the ones above it, and the compiler checks this.
 | Package | What lives there |
 | --- | --- |
 | `core` | Rules and records: what the owner chose, what the helper saw, which runners to start, and how numbers read. It declares no capabilities, so it cannot reach files, the network or the clock, and every rule can be tested. |
+| `store` | The database: its versions, and every question that is asked of it. Its tests run on a database in memory. |
 | `engine` | Everything outside the program: GitHub, the Linux machines, images, the Keychain and macOS. The helper's loop is here too. |
 | `app` | The window. `model.blood` holds what it knows and what each click does, `shell.blood` the frame, `pages/` one file for each page, and `parts/` the pieces that pages share. |
 
-`tests/` holds the stand-in for GitHub, `scripts/` the build and install commands, and `assets/` the icon.
+`tests/` holds the stand-in for GitHub and the test of the updater, `scripts/` what builds, checks, installs and releases, and `assets/` the icon.
 
 ## How the processes talk
 
 The window and the helper only share files in `~/Library/Application Support/Stoker`.
 
-- The window writes `config.json` and one file in `orders/` for each request.
-- The helper writes `state.json` every few seconds, and logs in `logs/`.
-- The helper adds every finished job to `history.db`, a SQLite database, and the window reads it for the statistics. The last 50 jobs also keep their steps, load and log.
+- `stoker.db` holds what is kept for good: the settings, the repositories, and every finished job with its steps. The window writes the settings, and the helper writes the jobs. The newest 200 jobs also keep their CPU and memory samples, and their logs in `logs/`.
+- `state.json` holds what is true now, such as the runners and the waiting jobs. The helper writes it every few seconds, and nothing is lost when it is deleted.
+- The window writes one file in `orders/` for each request to the helper.
 - An image build writes how far it is in `images/`.
 - A machine is a folder in `machines/`. Its process holds a lock on the `held` file there for as long as it lives, so the helper can find it again after a restart.
+
+## The database
+
+`stoker.db` is a normal SQLite file, read and written by Blood's own `sql.sqlite` package. `store/migrations.blood` lists its versions. Whichever process starts first brings an old file to the newest version, one step at a time, after it copies the file to `stoker.db.before-<version>`. Each step is kept whole or not at all, and a step that changed after it ran is refused.
+
+To change the shape, add a migration at the end of the list and raise `NEWEST`. Never edit one that was released. A copy of Stoker that is older than the database stops and says so.
+
+## How it updates itself
+
+The helper asks GitHub for the newest release once an hour. It downloads a later version to `update/`, and offers it only when the checksum matches, the same developer signed it, and it starts and gives the right version. **Restart to update** swaps the two apps. The helper sees that its file changed and stops, macOS starts the new one, and the window opens again. Linux machines are processes of their own, so running jobs carry on.
 
 ## The life of a job
 
