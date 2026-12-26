@@ -97,6 +97,8 @@ pub struct State {
     pub reachable: Vec<str> = []
     pub runners: Vec<Runner> = []
     pub waiting: Vec<Job> = []
+    /// Finished jobs whose result GitHub has yet to say.
+    pub unsettled: Vec<Job> = []
     /// The job that was kept last, so the window knows when to read them again.
     pub kept: u64 = 0
     /// The installed version, or empty for a development copy.

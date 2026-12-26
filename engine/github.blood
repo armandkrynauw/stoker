@@ -17,6 +17,8 @@ fn github(method: str, path: str, body: str, token: str) -> str needs { World } 
     let code = said[cut..].clone()
     let answer = said[0..cut].trim()
     if code == "304" { return std.sys.Fs.read_text("$kept.json") ?? "" }
+    // What should go is gone already.
+    if method == "DELETE" && code == "404" { return "" }
     if !code.starts_with("2") {
         fail trouble(if code == "401" { "GitHub refused the token. Replace it in Settings." }
             else if code == "429" || (code == "403" && answer.lower().contains("rate limit")) { "GitHub allows no more requests for now. Stoker keeps trying." }
@@ -112,12 +114,28 @@ fn jobs_open(repo: str, token: str) -> Vec<(core.Job, str)> needs { World } fail
             // A matrix can have 256 jobs.
             for n in 1..11 {
                 let page = understand<GhJobs>(github("GET", "/repos/$repo/actions/runs/${r.id}/jobs?per_page=100&page=$n", "", token)?)?
-                for j in page.jobs { if core.takes(j.labels) { found.push((job_of(repo, j), owned(j.runner_name))) } }
+                // Other states wait for a person or for another run, not for a runner.
+                for j in page.jobs { if core.takes(j.labels) && (j.status == "queued" || j.status == "in_progress") { found.push((job_of(repo, j), owned(j.runner_name))) } }
                 if page.jobs.len() < 100 { break }
             }
         }
     }
     found
+}
+
+/// The job that a runner had. A short one is not among the open jobs any more, so this looks at the ones that were
+/// waiting a moment ago, and then at the newest runs.
+fn job_had_by(repo: str, runner: str, maybe: Vec<core.Job>, token: str) -> Option<core.Job> needs { World } fails { Trouble } {
+    for m in maybe {
+        let j = understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/${m.id}", "", token)?)?
+        if (j.runner_name ?? "") == runner { return .Some(job_of(repo, j)) }
+    }
+    for r in understand<GhRuns>(github("GET", "/repos/$repo/actions/runs?per_page=10", "", token)?)?.workflow_runs {
+        for j in understand<GhJobs>(github("GET", "/repos/$repo/actions/runs/${r.id}/jobs?per_page=100", "", token)?)?.jobs {
+            if (j.runner_name ?? "") == runner { return .Some(job_of(repo, j)) }
+        }
+    }
+    .None
 }
 
 fn job_now(repo: str, id: u64, token: str) -> core.Job needs { World } fails { Trouble } {
