@@ -1,0 +1,47 @@
+/// Builds the disk that a repository's runners are copied from. Runs as its own process, because it takes minutes.
+namespace stoker
+
+fn image_path(repo: str) -> str needs { std.sys.Env } { "${home()}/images/${slug(repo)}.json" }
+pub fn log_path(name: str) -> str needs { std.sys.Env } { "${home()}/logs/$name.log" }
+
+fn read_image(repo: str) -> Image needs { std.sys.Fs, std.sys.Env } { read<Image>(image_path(repo)) ?? Image { repo: repo.clone() } }
+
+pub fn build_image(repo: str) -> u8 needs { World } {
+    // One build at a time: they share the download, and each takes a machine's worth of memory.
+    let turn = try { std.sys.Fs.lock_path("${home()}/build.lock")? } catch { std.sys.IoError { .. } => return 1u8 }
+    defer turn.release()
+    let script = setup_script(repo)
+    let image = Image { repo: repo.clone(), build: .Building, script: mark(script), at: now() }
+    save(image_path(repo), image)
+    let log = log_path("image-${slug(repo)}")
+    std.sys.write_text(log, "") ?? ()
+    let draft = "image-${slug(repo)}"
+    let ok = try { image.version = build(repo, draft, script, log)?; true } catch {
+        Trouble { said } => { let _ = run("/bin/sh", ["-c", "printf '\\n%s\\n' \"$$1\" >> \"$$0\"", log, said]) ?? ""; false }
+    }
+    delete_machine(draft)
+    image.build = if ok { .Ready } else { .Failed }
+    image.at = now()
+    save(image_path(repo), image)
+    if ok { 0u8 } else { 1u8 }
+}
+
+/// Answers the version of the runner in the new image.
+fn build(repo: str, draft: str, script: str, log: str) -> str needs { World } fails { Trouble } {
+    let (version, digest) = newest_runner()?
+    let _ = run("/bin/bash", ["-c", "exec >> \"$$0\" 2>&1; $FETCH", log.clone(), home()], 1800)?
+    let seed = "${home()}/cache/seed"
+    try {
+        std.sys.Fs.make_dir_all(seed)?
+        std.sys.write_text("$seed/user-data", FIRST_START)?
+        std.sys.write_text("$seed/meta-data", "instance-id: stoker\n")?
+    } catch { std.sys.IoError { .. } => fail trouble("Cannot write to $seed") }
+    let _ = run("/bin/sh", ["-c", SEED, "sh", seed, "${home()}/base/seed.iso"])?
+    start_machine(draft, "${home()}/base", BUILDER, Config { cpus: 4, memory_gb: 4 }, true)?
+    let _ = inside(draft, PROVISION, ["${now()}", version.clone(), digest], "", 1800, log)?
+    if !script.trim().is_empty() { let _ = inside(draft, "set -e\n$script", [], "", 1800, log)? }
+    let _ = inside(draft, TIDY, [], "", 60, log)?
+    if !wait_until_off(draft, 60) { fail trouble("The Linux machine did not shut down") }
+    let _ = run("/bin/sh", ["-c", "set -e; mkdir -p \"$$2\"; rm -rf \"$$1\"; cd \"$$0\"; rm -f held door seed.iso; mv \"$$0\" \"$$1\"", machine_dir(draft), disks_dir(repo), "${home()}/disks"])?
+    version
+}

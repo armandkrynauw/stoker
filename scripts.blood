@@ -1,0 +1,165 @@
+/// The shell scripts: one that runs on the Mac, and those that run inside the Linux machines as root.
+namespace stoker
+
+/// Downloads Ubuntu's disk, kernel and initial RAM disk into `base`, unless the newest is there.
+/// Argument: the folder to work in. An unreachable server does no harm once there is a copy.
+const FETCH: str = r#"
+set -euo pipefail
+cd "$1"
+from=https://cloud-images.ubuntu.com/releases/noble/release
+name=ubuntu-24.04-server-cloudimg-arm64
+rm -rf base-next && mkdir base-next && cd base-next
+if ! { curl -fsSL -m 30 -o sums "$from/SHA256SUMS" && curl -fsSL -m 30 -o parts "$from/unpacked/SHA256SUMS"; }; then
+  test -f ../base/disk && { echo "Ubuntu's server did not answer, so the copy here is used."; exit 0; }
+  echo "Ubuntu's server did not answer."; exit 1
+fi
+grep -h -e "[*]$name.tar.gz$" sums > want
+grep -h -e "[*]$name-vmlinuz-generic$" -e "[*]$name-initrd-generic$" parts >> want
+test "$(wc -l < want)" -eq 3
+if cmp -s want ../base/want; then cd .. && rm -rf base-next; exit 0; fi
+echo "Downloading Ubuntu"
+curl -fsSL --retry 3 --parallel --remote-name-all "$from/$name.tar.gz" "$from/unpacked/$name-vmlinuz-generic" "$from/unpacked/$name-initrd-generic"
+shasum -a 256 -c want
+tar xzf "$name.tar.gz" && mv ./*.img disk && rm "$name.tar.gz"
+gunzip -c < "$name-vmlinuz-generic" > kernel && rm "$name-vmlinuz-generic"
+mv "$name-initrd-generic" initrd
+truncate -s 40g disk
+cd .. && rm -rf base && mv base-next base
+"#
+
+/// Makes the disc that Ubuntu reads on its first start. Arguments: a folder with the two files, and the disc.
+const SEED: str = "rm -f \"$$2\"; hdiutil makehybrid -quiet -iso -joliet -default-volume-name cidata -o \"$$2\" \"$$1\""
+
+/// Lets the Mac run commands in the machine over a virtual socket, which no network reaches.
+/// Each connection sends two lines in base64: a script and its standard input.
+const FIRST_START: str = r#"#cloud-config
+growpart: { mode: 'off' }
+ssh_pwauth: false
+write_files:
+  - path: /opt/stoker/answer
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      IFS= read -r ask
+      IFS= read -r input
+      base64 -d <<< "$input" | bash -c "$(base64 -d <<< "$ask")" 2>&1
+      printf '\nexit %s\n' "${PIPESTATUS[1]}"
+  - path: /etc/systemd/system/stoker.socket
+    content: |
+      [Socket]
+      ListenStream=vsock::1024
+      Accept=yes
+      [Install]
+      WantedBy=sockets.target
+  - path: /etc/systemd/system/stoker@.service
+    content: |
+      [Service]
+      ExecStart=/opt/stoker/answer
+      StandardInput=socket
+      StandardOutput=socket
+      StandardError=journal
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now stoker.socket
+"#
+
+/// Installs what every runner has. Arguments: the time, the runner's version and the SHA-256 of its archive.
+const PROVISION: str = r#"
+set -euo pipefail
+date -s "@$1" > /dev/null
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+cloud-init status --wait > /dev/null || true
+systemctl disable --now snapd.service snapd.socket snapd.seeded.service pollinate.service packagekit.service unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer ssh.service ssh.socket 2> /dev/null || true
+apt-get update -qq
+apt-get install -y -qq docker.io docker-compose-v2 docker-buildx git curl wget jq unzip zip xz-utils zstd rsync build-essential python3 nftables > /dev/null
+useradd -m -s /bin/bash -G docker runner
+echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
+mkdir -p /opt/runner && cd /opt/runner
+curl -fsSL --retry 3 -o runner.tgz "https://github.com/actions/runner/releases/download/v$2/actions-runner-linux-arm64-$2.tar.gz"
+echo "$3  runner.tgz" | sha256sum -c -
+tar xzf runner.tgz && rm runner.tgz
+./bin/installdependencies.sh > /dev/null
+chown -R runner /opt/runner
+cat > /opt/runner/one-job <<'S'
+#!/bin/bash
+export ACTIONS_RUNNER_INPUT_JITCONFIG="$(cat /run/stoker/jit)"
+rm -f /run/stoker/jit
+exec /opt/runner/run.sh
+S
+chmod +x /opt/runner/one-job
+cat > /etc/systemd/system/stoker-runner.service <<'S'
+[Unit]
+After=docker.service
+[Service]
+User=runner
+WorkingDirectory=/opt/runner
+ExecStart=/opt/runner/one-job
+Environment=LANG=C.UTF-8 RUNNER_MANUALLY_TRAP_SIG=1
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=60
+S
+cat > /opt/stoker/fence <<'S'
+table inet stoker {
+  chain leave {
+    oifname != "en*" accept
+    meta l4proto { tcp, udp } th dport 53 accept
+    udp dport 67 accept
+    ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
+    meta l4proto ipv6-icmp accept
+    ip6 daddr { fc00::/7, fe80::/10 } reject
+  }
+  chain output { type filter hook output priority 0; jump leave; }
+  chain forward { type filter hook forward priority -1; jump leave; }
+}
+S
+nft -c -f /opt/stoker/fence
+systemctl daemon-reload
+"#
+
+/// Makes the disk fit to be copied: no first start again, no identity, and no leftovers.
+const TIDY: str = r#"
+set -e
+touch /etc/cloud/cloud-init.disabled
+rm -f /etc/netplan/*.yaml
+cat > /etc/netplan/50-stoker.yaml <<'S'
+network:
+  version: 2
+  ethernets:
+    all:
+      match: { name: "en*" }
+      dhcp4: true
+      dhcp-identifier: mac
+      optional: true
+S
+chmod 600 /etc/netplan/50-stoker.yaml
+apt-get clean
+rm -rf /var/lib/apt/lists/* /tmp/*
+: > /etc/machine-id
+fstrim / || true
+sync
+systemctl poweroff --no-block
+"#
+
+/// Starts the runner for one job. The registration arrives on standard input, so no process list shows it.
+/// Argument: the time, because a new machine's clock is wrong until it has reached a time server.
+const LIGHT: str = r#"
+set -e
+date -s "@$1" > /dev/null
+nft -f /opt/stoker/fence
+install -d -o runner -m 700 /run/stoker
+umask 077
+cat > /run/stoker/jit
+chown runner /run/stoker/jit
+for i in $(seq 100); do ip -4 route show default | grep -q . && break; sleep 0.1; done
+systemctl start stoker-runner
+"#
+
+/// Prints whether the runner is alive, its CPU time in microseconds and its memory in kilobytes.
+/// Argument: the time, because a clock stands still while the Mac sleeps.
+const PROBE: str = r#"
+[ $(($1 - $(date +%s))) -gt 5 ] && date -s "@$1" > /dev/null
+systemctl is-active stoker-runner
+awk '/^usage_usec/ {print $2}' /sys/fs/cgroup/cpu.stat
+awk '/^MemTotal/ {all=$2} /^MemAvailable/ {print all-$2}' /proc/meminfo
+"#

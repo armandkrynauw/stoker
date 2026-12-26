@@ -1,0 +1,199 @@
+/// The first page: the fires, the jobs waiting for one, and how the last ones ended.
+namespace stoker
+
+pub fn draw(m: Model, mut v: ui.View<Msg>) {
+    let p = palette(m.light)
+    v.stack("root", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), color: .Some(p.text) }), w: .Fill, h: .Fill }) { mut v =>
+        v.key(.Char(','), ui.Mods { cmd: true }, .Go(.Settings))
+        if m.page == .Settings { v.key(.Escape, ui.Mods {}, .Go(.Runners)) }
+        if !m.connected() && m.page == .Runners { welcome(m, p, mut v) }
+        else { match m.page { .Runners => runners_page(m, p, mut v), .Settings => settings_page(m, p, mut v) } }
+    }
+}
+
+/// The two steps before the first runner: a token, then a repository.
+fn welcome(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let page = open_page(mut v, "welcome")
+    defer v.end(move page)
+    let column = open_column(mut v)
+    defer v.end(move column)
+    v.col("top", ui.Box { gap: 10.0 }) { mut v =>
+        say(mut v, "title", if m.st.token { "Choose a repository" } else { "Connect GitHub" }, 24.0, SEMI, p.text)
+        let lead = if m.st.token { "Stoker prepares a Linux machine for it, which takes about two minutes." }
+            else { "Create a token for the repositories you want to run here, copy it, then paste it. It is stored in your Keychain." }
+        say(mut v, "lead", lead, 13.5, REG, p.soft)
+        remark(m, p, mut v)
+    }
+    if m.st.token { choices(m, p, mut v) }
+    else {
+        v.row("token", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            primary(mut v, "new", "Create token on GitHub", p, .NewToken)
+            press(mut v, "paste", "Paste token", p, .PasteToken)
+        }
+    }
+}
+
+/// The repositories the token reaches that have no runners yet.
+fn choices(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    v.col("choices", ui.Box { gap: 2.0 }) { mut v =>
+        let any = false
+        for r in m.st.reachable {
+            if m.cfg.repos.contains(r) { continue }
+            any = true
+            v.row(r, ui.Box { style: list_row(mut v, p), h: .Fixed(38.0), align: .Center }) { mut v =>
+                v.on_click(.Add(r.clone()))
+                line(mut v, "n", r, 13.5, REG, p.text)
+                symbol(mut v, "plus", p)
+            }
+        }
+        if !any { say(mut v, "none", if m.st.reachable.is_empty() { "Looking for repositories" } else { "Every repository the token reaches is here already." }, 13.0, REG, p.soft) }
+    }
+}
+
+/// A row that reaches slightly past the text, so its hover fill lines up with nothing inside it.
+fn list_row(mut v: ui.View<Msg>, p: Pal) -> ui.StyleId { v.style(ui.Style { bg: .Some(p.sunk), hover_bg: .Some(p.raised), radius: 8.0, pad: ui.Insets.xy(14.0, 0.0) }) }
+
+fn symbol(mut v: ui.View<Msg>, name: str, p: Pal) { v.icon("go", name, ui.Size { w: 11.0, h: 11.0 }, ui.IconSpec { weight: 2u8, tint: .Color { color: p.soft } }) }
+
+/// The one thing that needs attention now, if anything does.
+fn remark(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let building: u64 = 0
+    let broken = false
+    for i in m.st.images {
+        if i.build == .Building { building += 1 }
+        if i.build == .Failed { broken = true }
+    }
+    let (text, ink) = if !m.note.is_empty() { (m.note.clone(), p.red) }
+        else if m.asleep() && m.now > 0 { ("The background helper is not running. Open Stoker again to start it.", p.red) }
+        else if !m.st.problem.is_empty() { (m.st.problem.clone(), p.red) }
+        else if broken { ("A runner image could not be built. See its log in Settings.", p.red) }
+        else if m.cfg.paused { ("Paused. Running jobs will finish.", p.fire) }
+        else if !m.st.hold.is_empty() { ("${m.st.hold}. No new runners start.", p.fire) }
+        else if building > 0 { ("Preparing the runner image", p.soft) }
+        else { return }
+    say(mut v, "remark", text, 13.0, REG, ink)
+}
+
+fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let page = open_page(mut v, "runners")
+    defer v.end(move page)
+    let column = open_column(mut v)
+    defer v.end(move column)
+    v.col("top", ui.Box { gap: 14.0 }) { mut v =>
+        v.row("bar", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+            say(mut v, "title", "Runners", 24.0, SEMI, p.text)
+            v.space()
+            press(mut v, "pause", if m.cfg.paused { "Resume" } else { "Pause" }, p, .Pause)
+            icon_press(mut v, "settings", "gearshape", "Settings", p, .Go(.Settings))
+        }
+        remark(m, p, mut v)
+        fires(m, p, mut v)
+    }
+    if !m.st.waiting.is_empty() {
+        v.col("waiting", ui.Box { gap: 8.0 }) { mut v =>
+            heading(mut v, "h", "Waiting", p)
+            v.col("list", ui.Box { gap: 2.0 }) { mut v => for i in 0..std.num.min(m.st.waiting.len(), 6) { job_row(m, m.st.waiting[i], i, p, mut v) } }
+            if m.st.waiting.len() > 6 { say(mut v, "more", "${m.st.waiting.len() - 6} more", 12.5, REG, p.soft) }
+        }
+    }
+    if !m.st.recent.is_empty() {
+        v.col("recent", ui.Box { gap: 8.0 }) { mut v =>
+            heading(mut v, "h", "Recent", p)
+            let shown = if m.more { m.st.recent.len() } else { std.num.min(m.st.recent.len(), 5) }
+            v.col("list", ui.Box { gap: 2.0 }) { mut v => for i in 0..shown { job_row(m, m.st.recent[i], i, p, mut v) } }
+            if m.st.recent.len() > 5 {
+                v.row("more", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v => press(mut v, "b", if m.more { "Show fewer" } else { "Show more" }, p, .MoreRecent) }
+            }
+        }
+    }
+}
+
+const ACROSS: u64 = 3
+const FIRE_H: f32 = 104.0
+
+/// One block for every runner that may exist, so the page keeps its shape while they come and go.
+fn fires(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let places = std.num.max(m.cfg.max, m.st.runners.len())
+    let across = std.num.min(ACROSS, places)
+    let w = (v.width() - EDGE * 2.0 - 10.0 * (across - 1).to_f32()) / across.to_f32()
+    v.col("fires", ui.Box { gap: 10.0 }) { mut v =>
+        for row in 0..((places + across - 1) / across) {
+            v.row_ix(row, ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
+                for i in (row * across)..std.num.min(places, (row + 1) * across) {
+                    v.col_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(FIRE_H) }) { mut v =>
+                        if by_slot(m, i) is .Some(r) { fire(m, m.st.runners[r], p, mut v) }
+                        else { v.rect("empty", ui.Box { style: v.style(ui.Style { bg: .Some(p.sunk), radius: 12.0 }), w: .Fill, h: .Fill }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The runner in one place. Slots are reused, so a runner stays where it first appeared.
+fn by_slot(m: Model, place: u64) -> Option<u64> {
+    for i in 0..m.st.runners.len() { if m.st.runners[i].slot == place { return .Some(i) } }
+    .None
+}
+
+fn fire(m: Model, r: Runner, p: Pal, mut v: ui.View<Msg>) {
+    let lit = r.job is .Some(_)
+    let fill = if lit { p.fire } else { p.raised }
+    let ink = if lit { p.on_fire } else { p.text }
+    let st = v.style(ui.Style { bg: .Some(fill), hover_bg: .Some(if lit { p.fire_hover } else { fill }), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0), transition: .Curve(ui.motion.SNAP.enter) })
+    v.col("fire", ui.Box { style: st, w: .Fill, h: .Fill }) { mut v =>
+        if lit { v.on_click(.Pick(r.name.clone())) }
+        if r.job is .Some(j) {
+            line(mut v, "name", j.name, 14.0, SEMI, ink)
+            line(mut v, "where", place(m, j), 12.0, REG, ink)
+        } else {
+            line(mut v, "name", match r.phase { .Starting => "Starting", .Stopping => "Stopping", _ => "Ready" }, 14.0, SEMI, ink)
+            if m.cfg.repos.len() > 1 { line(mut v, "where", short(r.repo), 12.0, REG, p.soft) }
+        }
+        v.space()
+        v.row("foot", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+            if r.phase == .Busy && r.name == m.picked { if r.job is .Some(j) { actions(m, r, j.url, p, mut v) } }
+            else if lit {
+                say(mut v, "time", if r.phase == .Cancelling { "Cancelling" } else { span(m.now - r.since) }, 12.5, MED, ink)
+                v.space()
+                say(mut v, "cpu", "CPU ${std.num.min(100, r.cpu_percent / std.num.max(1, m.cfg.cpus))}%", 12.0, REG, ink)
+                v.spacer("s", .Fixed(10.0), .Fixed(1.0))
+                say(mut v, "mem", gigabytes(r.memory_mb), 12.0, REG, ink)
+            }
+        }
+    }
+}
+
+fn gigabytes(mb: u64) -> str { "${mb / 1024}.${mb % 1024 * 10 / 1024} GB" }
+
+/// The repository without its owner.
+fn short(repo: str) -> str {
+    let parts = repo.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// Where a job comes from. The repository is left out while there is only one.
+fn place(m: Model, j: Job) -> str { if m.cfg.repos.len() > 1 { "${j.branch} in ${short(j.repo)}" } else { j.branch.clone() } }
+
+/// What can be done about a job, inside the card that was clicked.
+fn actions(m: Model, r: Runner, url: str, p: Pal, mut v: ui.View<Msg>) {
+    let st = ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(p.on_action), bg: .Some(p.on_fire), hover_opacity: .Some(0.85), radius: 7.0, pad: ui.Insets.xy(9.0, 4.0) }
+    v.button_styled("open", "Open", v.style(st), .Visit(url.clone()))
+    v.spacer("s", .Fixed(6.0), .Fixed(1.0))
+    v.button_styled("cancel", if m.sure == r.name { "Cancel now?" } else { "Cancel job" }, v.style(st), .Stop(r.name.clone()))
+}
+
+fn job_row(m: Model, j: Job, ix: u64, p: Pal, mut v: ui.View<Msg>) {
+    v.row_ix(ix, ui.Box { style: list_row(mut v, p), h: .Fixed(38.0), gap: 12.0, align: .Center }) { mut v =>
+        if !j.url.is_empty() { v.on_click(.Visit(j.url.clone())) }
+        v.col("n", ui.Box { w: .Fixed(150.0), h: .Hug }) { mut v => line(mut v, "t", j.name, 13.0, MED, p.text) }
+        line(mut v, "where", place(m, j), 12.5, REG, p.soft)
+        match j.outcome {
+            .Failed => right(mut v, "how", "Failed", 66.0, p.red)
+            .Cancelled => right(mut v, "how", "Cancelled", 66.0, p.soft)
+            _ => ()
+        }
+        right(mut v, "time", if j.outcome == .Waiting { span(m.now - j.since) } else { span(j.took) }, 62.0, p.soft)
+        symbol(mut v, "arrow.up.right", p)
+    }
+}

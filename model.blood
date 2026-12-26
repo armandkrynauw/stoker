@@ -1,0 +1,116 @@
+/// What the app and its helper share, stored as JSON in Application Support.
+namespace stoker
+
+/// What the owner chose. The app writes it and the helper reads it.
+@derive(std.Json, Eq)
+pub struct Config {
+    repos: Vec<str> = []
+    ready: u64 = 1
+    max: u64 = 3
+    cpus: u64 = 2
+    memory_gb: u64 = 4
+    on_battery: bool = false
+    awake: bool = true
+    paused: bool = false
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum Phase { Starting, Ready, Busy, Cancelling, Stopping }
+
+@derive(std.Json, Eq, Copy)
+pub enum Outcome { Waiting, Running, Passed, Failed, Cancelled }
+
+@derive(std.Json, Eq)
+pub struct Job {
+    id: u64
+    repo: str
+    name: str
+    workflow: str = ""
+    branch: str = ""
+    url: str = ""
+    outcome: Outcome = .Waiting
+    /// Seconds since 1970; when the job was queued, then when it started.
+    since: i64 = 0
+    took: i64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct Runner {
+    name: str
+    repo: str
+    phase: Phase = .Starting
+    /// The id GitHub gave it, or 0 before it is registered.
+    github: u64 = 0
+    /// Its place in the window and on the network, reused after it is gone.
+    slot: u64 = 0
+    since: i64 = 0
+    job: Option<Job> = .None
+    cpu_percent: u64 = 0
+    memory_mb: u64 = 0
+    cpu_usec: u64 = 0
+    sampled_ms: u64 = 0
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum Build { Missing, Building, Ready, Failed }
+
+/// The machine every runner of a repository is copied from.
+@derive(std.Json, Eq)
+pub struct Image {
+    repo: str
+    build: Build = .Missing
+    script: u64 = 0
+    version: str = ""
+    at: i64 = 0
+}
+
+/// What the helper last saw. The helper writes it and the app reads it.
+@derive(std.Json, Eq)
+pub struct State {
+    /// When the helper last looked, so the app can tell that it stopped.
+    beat: i64 = 0
+    token: bool = false
+    /// The repositories the token reaches.
+    reachable: Vec<str> = []
+    runners: Vec<Runner> = []
+    waiting: Vec<Job> = []
+    recent: Vec<Job> = []
+    images: Vec<Image> = []
+    /// Why no runner may start now, or empty.
+    hold: str = ""
+    problem: str = ""
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum Verb { Stop, Rebuild, Refresh }
+
+/// One request from the app to the helper.
+@derive(std.Json, Eq)
+pub struct Order { verb: Verb, name: str = "" }
+
+/// A repository's name as part of a machine or file name.
+pub fn slug(repo: str) -> str {
+    let out = ""
+    for c in repo.chars() {
+        let plain = (c >= 97u32 && c <= 122u32) || (c >= 48u32 && c <= 57u32)
+        let upper = c >= 65u32 && c <= 90u32
+        if plain { std.text.push_scalar(mut out, c) } else if upper { std.text.push_scalar(mut out, c + 32u32) } else { out.push("-") }
+    }
+    out
+}
+
+/// The label a workflow asks for with `runs-on`.
+pub const LABEL: str = "stoker"
+const LABELS: [str; 4] = ["self-hosted", "linux", "arm64", LABEL]
+
+/// Whether these runners can take a job that asks for `wanted`.
+pub fn takes(wanted: Vec<str>) -> bool {
+    let ours = false
+    for w in wanted {
+        let known = false
+        for l in LABELS { if w.lower() == l { known = true } }
+        if !known { return false }
+        if w.lower() == LABEL || w.lower() == "self-hosted" { ours = true }
+    }
+    ours
+}

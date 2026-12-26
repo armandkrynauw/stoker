@@ -1,0 +1,85 @@
+namespace stoker
+
+fn runner(name: str, repo: str, phase: Phase, since: i64 = 0) -> Runner { Runner { name: name.clone(), repo: repo.clone(), phase, since } }
+fn job(id: u64, repo: str) -> Job { Job { id, repo: repo.clone(), name: "test" } }
+fn config() -> Config { Config { repos: ["a/a", "b/b"] } }
+
+test "one runner is kept ready for each repository" {
+    assert plan(config(), [], [], true, 0) == [Step.Start { repo: "a/a" }, Step.Start { repo: "b/b" }]
+}
+
+test "waiting jobs start before spare runners, up to the limit" {
+    let steps = plan(config(), [], [job(1, "b/b"), job(2, "b/b"), job(3, "b/b"), job(4, "b/b")], true, 0)
+    assert steps == [Step.Start { repo: "b/b" }, Step.Start { repo: "b/b" }, Step.Start { repo: "b/b" }]
+}
+
+test "a spare runner makes way for another repository's job" {
+    let c = Config { max: 1, ..config() }
+    assert plan(c, [runner("x", "a/a", .Ready)], [job(1, "b/b")], true, 0) == [Step.Retire { name: "x" }]
+}
+
+test "pausing lets ready runners go and leaves busy ones" {
+    let c = Config { paused: true, ..config() }
+    assert plan(c, [runner("x", "a/a", .Ready), runner("y", "a/a", .Busy)], [job(1, "a/a")], true, 0) == [Step.Retire { name: "x" }]
+}
+
+test "a plan never passes the limit or touches a runner with a job" (seed: u64, mut random: std.Tape) {
+    let names = ["a/a", "b/b", "c/c"]
+    let c = Config { ready: random.pick(3), max: random.pick(5), paused: random.pick(6) == 0, ..config() }
+    let runners: Vec<Runner> = []
+    for i in 0..random.pick(6) {
+        let phase: Phase = match random.pick(4) { 0 => .Starting, 1 => .Ready, 2 => .Busy, _ => .Stopping }
+        let r = runner("r$i", names[random.pick(3)], phase, random.pick(200).to_i64())
+        runners.push(move r)
+    }
+    let waiting: Vec<Job> = []
+    for i in 0..random.pick(7) { waiting.push(job(i, names[random.pick(3)])) }
+    let room = random.pick(4) > 0
+    let (starts, retired): (u64, Vec<str>) = (0, [])
+    for s in plan(c, runners, waiting, room, 200) {
+        match s {
+            .Start { repo } => { starts += 1; assert c.repos.contains(repo) }
+            .Retire { name } => {
+                assert !retired.contains(name)
+                retired.push(name.clone())
+                for r in runners { if r.name == name { assert r.phase == .Ready } }
+            }
+        }
+    }
+    assert starts == 0 || runners.len() + starts <= c.max
+    if !room || c.paused { assert starts == 0 }
+}
+
+test "scaling settles instead of starting and stopping forever" (seed: u64, mut random: std.Tape) {
+    let c = Config { ready: random.pick(3), max: 1 + random.pick(4), ..config() }
+    let runners: Vec<Runner> = []
+    let quiet = false
+    for round in 0..12u64 {
+        let steps = plan(c, runners, [], true, round.to_i64() * 100)
+        quiet = steps.is_empty()
+        for s in steps {
+            match s {
+                .Start { repo } => runners.push(runner("n$round-${runners.len()}", repo, .Ready, round.to_i64() * 100))
+                .Retire { name } => runners.retain { r => r.name != name }
+            }
+        }
+    }
+    assert quiet
+}
+
+test "only jobs that ask for these runners are taken" {
+    assert takes(["stoker"])
+    assert takes(["self-hosted", "linux", "ARM64"])
+    assert !takes(["ubuntu-latest"])
+    assert !takes(["self-hosted", "gpu"])
+    assert !takes([])
+}
+
+test "what is saved is read back" {
+    let c = Config { max: 5, ..config() }
+    assert std.json.decode<Config>(std.json.encode(c))? == c
+    assert std.json.decode<Config>("{\"max\":2,\"later\":true}")? == Config { max: 2 }
+    let r = Runner { job: .Some(job(7, "a/a")), ..runner("x", "a/a", .Busy) }
+    let s = State { runners: [move r], images: [Image { repo: "a/a", build: .Building }] }
+    assert std.json.decode<State>(std.json.encode(s))? == s
+}

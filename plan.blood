@@ -1,0 +1,80 @@
+/// Decides which runners to start and which to let go. No I/O, so every rule can be tested.
+namespace stoker
+
+@derive(Eq, Show)
+pub enum Step {
+    Start { repo: str },
+    /// Only ever names a runner without a job.
+    Retire { name: str },
+}
+
+/// How long a spare runner stays before it goes, so back-to-back jobs do not rebuild it.
+pub const SPARE_SECONDS: i64 = 60
+
+struct Tally { repo: str, spare: Vec<u64>, short: u64 = 0 }
+
+fn tally(repo: str, mut all: Vec<Tally>) -> u64 {
+    for i in 0..all.len() { if all[i].repo == repo { return i } }
+    all.push(Tally { repo: repo.clone(), spare: [] })
+    all.len() - 1
+}
+
+/// `room` is false while the Mac should not take on more, such as on battery.
+pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now: i64) -> Vec<Step> {
+    let steps: Vec<Step> = []
+    let all: Vec<Tally> = []
+    for r in c.repos { let _ = tally(r, mut all) }
+    let count = runners.len()
+    for i in 0..runners.len() {
+        let r = runners[i]
+        if r.phase == .Ready && (c.paused || !c.repos.contains(r.repo)) {
+            steps.push(.Retire { name: r.name.clone() })
+        } else if r.phase == .Ready || r.phase == .Starting {
+            let t = tally(r.repo, mut all)
+            all[t].spare.push(i)
+        }
+    }
+    if c.paused { return steps }
+
+    // Every waiting job first claims a runner that is already up.
+    let wanted: Vec<str> = []
+    for j in waiting {
+        if !c.repos.contains(j.repo) { continue }
+        let t = tally(j.repo, mut all)
+        if all[t].short < all[t].spare.len() { all[t].short += 1 } else { wanted.push(j.repo.clone()) }
+    }
+    let unmet = wanted.len()
+    for t in all {
+        if !c.repos.contains(t.repo) { continue }
+        let left = t.spare.len() - t.short
+        if left < c.ready { for _ in 0..(c.ready - left) { wanted.push(t.repo.clone()) } }
+    }
+
+    let free = if c.max > count { c.max - count } else { 0u64 }
+    let over = if count > c.max { count - c.max } else { 0u64 }
+    // Jobs that found no free place take one from a spare runner of another repository.
+    let swaps = if room && unmet > free { unmet - free } else { 0u64 }
+    for t in all {
+        let spare_left = t.spare.len() - t.short
+        for k in 0..spare_left {
+            let r = runners[t.spare[k]]
+            if r.phase != .Ready { continue }
+            let extra = spare_left - k > c.ready && now - r.since > SPARE_SECONDS
+            if extra { steps.push(.Retire { name: r.name.clone() }) }
+            else if over > 0 { over -= 1; steps.push(.Retire { name: r.name.clone() }) }
+            else if swaps > 0 { swaps -= 1; steps.push(.Retire { name: r.name.clone() }) }
+        }
+    }
+    if room { for i in 0..std.num.min(free, wanted.len()) { steps.push(.Start { repo: wanted[i].clone() }) } }
+    steps
+}
+
+/// The lowest share of the CPUs that no runner uses.
+pub fn free_slot(runners: Vec<Runner>) -> u64 {
+    loop (s: u64 = 0) {
+        let used = false
+        for r in runners { if r.slot == s { used = true } }
+        if !used { break s }
+        continue(s + 1)
+    }
+}

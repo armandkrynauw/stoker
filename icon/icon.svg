@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- A furnace seen from the front: the firebox glows behind the bars of its door. -->
+<defs><clipPath id="box"><path d="M272 742 V500 A240 240 0 0 1 752 500 V742 A34 34 0 0 1 718 776 H306 A34 34 0 0 1 272 742Z"/></clipPath></defs>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="#282a36"/>
+<path d="M222 752 V500 A290 290 0 0 1 802 500 V752 A74 74 0 0 1 728 826 H296 A74 74 0 0 1 222 752Z" fill="#44475a"/>
+<g clip-path="url(#box)">
+<rect x="260" y="250" width="504" height="540" fill="#ff5555"/>
+<path d="M260 800 V560 C330 600 350 500 330 430 C420 470 450 540 440 590 C520 520 520 400 480 320 C620 390 660 500 630 600 C680 580 700 540 700 490 C750 540 764 600 764 660 V800Z" fill="#ffb86c"/>
+<path d="M330 800 C320 700 380 690 400 620 C450 650 470 690 470 720 C520 680 540 610 520 540 C610 600 640 680 620 730 C650 720 665 700 670 670 C710 720 700 770 690 800Z" fill="#f1fa8c"/>
+</g>
+<path d="M392 250 V790 M512 236 V790 M632 250 V790" stroke="#282a36" stroke-width="40" clip-path="url(#box)"/>
+</svg>
