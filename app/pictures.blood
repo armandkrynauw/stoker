@@ -3,7 +3,7 @@ namespace stoker
 
 /// Arguments: the file to write, then the page (`jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
 /// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall`, `short`, `click=x,y`,
-/// `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times` or `wheel=points`.
+/// `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times` or `wheel=points`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
     let wide: f32 = if args.contains("narrow") { 780.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
@@ -59,6 +59,7 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
 const SAMPLE_NOW: i64 = 1_800_000_000
 const SHOP: str = "acme/storefront"
 const DEPOT: str = "acme/warehouse"
+const PROBLEMS: [(str, str); 3] = [("refused", "GitHub refused the token. Replace it in Settings."), ("denied", "The token has no access to /repos/acme/storefront/actions/runs?status=queued&per_page=30"), ("offline", "curl: (6) Could not resolve host: api.github.com")]
 
 fn sample_job(id: u64, name: str, repo: str, branch: str, outcome: core.Outcome, ago: i64, took: i64) -> core.Job {
     core.Job { id, repo: repo.clone(), name: name.clone(), workflow: "CI", branch: branch.clone(), url: "https://github.com", outcome, since: SAMPLE_NOW - ago, took, memory_gb: 4 }
@@ -107,6 +108,7 @@ fn sample_past() -> Vec<core.Past> {
 fn sample(args: Vec<str>) -> Model {
     let at = SAMPLE_NOW
     let m = Model { now: at, cfg: core.Config { look: if args.contains("light") { .Light } else { .Dark } } }
+    if args.contains("note") { m.note = "Your change was not saved. The database is in use by another program." }
     m.st.beat = at
     m.st.token = !args.contains("connect")
     m.st.token_ends = at + 81 * 86400
@@ -144,6 +146,8 @@ fn sample(args: Vec<str>) -> Model {
     m.st.update.at = at - 240
     if args.contains("update") { m.st.update = core.Update { offer: .Ready, version: "0.3.0", url: "https://github.com", at: at - 240 } }
     if args.contains("paused") { m.cfg.paused = true }
+    if args.contains("asleep") { m.st.beat = at - 600 }
+    for (word, said) in PROBLEMS { if args.contains(word) { m.st.problem = said.clone() } }
     if args.contains("hold") { m.st.hold = "On battery" }
     if args.contains("quiet") { return m }
     m.st.runners = [

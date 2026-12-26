@@ -1,0 +1,32 @@
+/// What keeps jobs from running, in words that say what to do about it.
+namespace stoker
+
+pub struct Trouble { title: str, text: str, fix: Option<(str, Msg)> = .None }
+
+const AGAIN: str = "Stoker tries again by itself."
+const NO_ACCESS: str = "The token has no access to "
+
+/// The one thing that matters most now, if there is one.
+pub fn Model.trouble(m: Model) -> Option<Trouble> {
+    if m.asleep() { return .Some(Trouble { title: "Stoker's helper stopped", text: "No new job can start. Quit Stoker and open it again." }) }
+    if m.cfg.paused { return .Some(Trouble { title: "Paused", text: "Running jobs will finish.", fix: .Some(("Resume", .Pause)) }) }
+    if !m.st.problem.is_empty() { return .Some(explain(m.st.problem)) }
+    if !m.st.hold.is_empty() { return .Some(Trouble { title: m.st.hold.clone(), text: "New jobs wait until this changes." }) }
+    .None
+}
+
+/// Puts what the helper said into words. What is not known here is shown as it is.
+fn explain(said: str) -> Trouble {
+    if said.starts_with("GitHub refused the token") { return Trouble { title: "GitHub refused the token", text: "It ended or was deleted. Create a new one and paste it.", fix: .Some(("Replace token", .Go(.Settings(.GitHub)))) } }
+    if said.starts_with(NO_ACCESS) {
+        let parts = said.split("/")
+        let what = if parts.len() > 3 && parts[1] == "repos" { parts[3].clone() } else { "your repositories" }
+        return Trouble { title: "No access to $what", text: "The token does not allow it. Change its access on GitHub.", fix: .Some(("Open token settings", .Visit(TOKENS_PAGE))) }
+    }
+    if said.contains("curl") { return Trouble { title: "GitHub cannot be reached", text: "Check the internet connection. $AGAIN" } }
+    if said.starts_with("GitHub") { return Trouble { title: "GitHub has a problem", text: "$said. $AGAIN" } }
+    if said.starts_with("The database") { return Trouble { title: "Stoker cannot use its data", text: said.clone() } }
+    if said.starts_with("Could not start a runner.") { return Trouble { title: "A runner did not start", text: said.replace("Could not start a runner. ", "") } }
+    if said.starts_with("A runner stopped") { return Trouble { title: "A runner stopped too early", text: "It had no job yet. Stoker tries again in a minute." } }
+    Trouble { title: "Stoker has a problem", text: said.clone() }
+}
