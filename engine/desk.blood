@@ -19,7 +19,7 @@ pub fn edit_script(repo: str) needs { World } {
 pub fn log_end(name: str, most: u64) -> Vec<str> needs { World } {
     let path = log_path(name)
     if !(std.sys.Fs.exists(path) ?? false) { return [] }
-    let end = run("/bin/sh", ["-c", "tail -n \"$$1\" \"$$0\" | sed $$'s/\\033\\[[0-9;]*[A-Za-z]//g' | tr -d '\\r'", path, "$most"]) ?? ""
+    let end = run("/bin/sh", ["-c", "tail -n \"$$1\" \"$$0\" | $PLAIN | sed $$'s/\\033\\[[0-9;]*[A-Za-z]//g' | tr -d '\\r'", path, "$most"]) ?? ""
     [l.clone() for l in end.trim_end().lines()]
 }
 
