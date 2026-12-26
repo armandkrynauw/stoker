@@ -1,10 +1,15 @@
 // A stand-in for GitHub: queues jobs on request, hands them to registered runners and finishes them.
+import { networkInterfaces } from "node:os";
 type Job = { id: number; run: number; name: string; status: string; conclusion: string | null; runner: string | null; event: string; branch: string; created: number; started: number; ended: number };
 const jobs: Job[] = [];
 const runners = new Map<number, { name: string; at: number; done: boolean }>();
 const seen: Record<string, number> = {};
 let next = 100;
 const JOB_SECONDS = Number(process.env.JOB_SECONDS ?? 12);
+// The seconds a runner stays, then places that no job may reach: this Mac's addresses, and the router.
+const router = (await Bun.$`route -n get default`.nothrow().text()).match(/gateway: (.+)/)?.[1];
+const near = Object.values(networkInterfaces()).flatMap((all) => all!.filter((a) => a.family === "IPv4").map((a) => `${a.address}:${process.env.PORT ?? 4777}`));
+const ticket = btoa([process.env.RUNNER_SECONDS ?? "20", ...near, ...(router ? [`${router}:53`, `${router}:80`] : [])].join(" "));
 const iso = (t: number) => (t ? new Date(t).toISOString().replace(/\.\d+/, "") : null);
 const step = (name: string, j: Job, from: number, to: number) => {
   const at = j.started + from * 1000, end = j.ended || j.started + to * 1000, now = Date.now();
@@ -48,7 +53,7 @@ const server = Bun.serve({
     if (u.pathname.endsWith("/logs")) return Response.redirect(`http://localhost:${server.port}/blob`, 302);
     if (u.pathname.endsWith("/actions/workflows")) return send({ workflows: [{ name: "CI", path: ".github/workflows/ci.yml", state: "active" }, { name: "Old", path: ".github/workflows/old.yml", state: "disabled_manually" }] });
     if (u.pathname === "/user/repos") return send([{ full_name: "test/demo", archived: false }, { full_name: "test/other", archived: false }]);
-    if (u.pathname.endsWith("/generate-jitconfig")) { const b = (await req.json()) as { name: string }; const id = next++; runners.set(id, { name: b.name, at: Date.now(), done: false }); return Response.json({ runner: { id }, encoded_jit_config: btoa(process.env.RUNNER_SECONDS ?? "20") }, { status: 201 }); }
+    if (u.pathname.endsWith("/generate-jitconfig")) { const b = (await req.json()) as { name: string }; const id = next++; runners.set(id, { name: b.name, at: Date.now(), done: false }); return Response.json({ runner: { id }, encoded_jit_config: ticket }, { status: 201 }); }
     if (req.method === "DELETE") { const r = runners.get(Number(u.pathname.split("/").pop())); if (r?.done && jobs.some((j) => j.runner === r.name && j.status === "in_progress")) return new Response("{}", { status: 422 }); if (r) r.done = true; return new Response(null, { status: 204 }); }
     if (/^\/repos\/[^/]+\/[^/]+$/.test(u.pathname)) return send({ default_branch: "main" });
     const alone = u.pathname.match(/actions\/runs\/(\d+)$/);

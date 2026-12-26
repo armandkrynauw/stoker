@@ -1,0 +1,171 @@
+/// The way out of a job's machine, which has no network card. This program runs inside it, takes every TCP connection
+/// and every question about a name, and passes each to Stoker on the Mac over a virtual socket of its own.
+/// What a job may reach is decided on the Mac, in `native/machine.m`, where a job cannot change it.
+///
+/// Apple's side of a machine has 256 file handles and stops the machine when they run out, at about 220 connections.
+/// So there are never more than `MOST`. When all are used, one that was quiet for `IDLE` seconds makes room.
+namespace engine
+
+const WAY_OUT: str = r#"
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <linux/netfilter_ipv4.h>
+#include <linux/vm_sockets.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+enum { MOST = 128, IDLE = 60, QUESTIONS = 32 };
+
+struct place { struct in_addr to; in_port_t port; } __attribute__((packed));
+struct pair { int from, to; time_t *used; };
+struct question { struct sockaddr_in who; size_t length; unsigned char bytes[4096]; };
+
+static struct { int near, far; time_t used; } links[MOST];
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t freed = PTHREAD_COND_INITIALIZER;
+static int names;
+static sem_t asking;
+
+static int enter(int near) {
+    pthread_mutex_lock(&lock);
+    for (;;) {
+        int oldest = 0;
+        for (int i = 0; i < MOST; i++) {
+            if (links[i].near == 0) {
+                links[i].near = near;
+                links[i].far = -1;
+                links[i].used = time(NULL);
+                pthread_mutex_unlock(&lock);
+                return i;
+            }
+            if (links[i].used < links[oldest].used) oldest = i;
+        }
+        if (time(NULL) - links[oldest].used >= IDLE) {
+            shutdown(links[oldest].near, SHUT_RDWR);
+            shutdown(links[oldest].far, SHUT_RDWR);
+        }
+        pthread_cond_timedwait(&freed, &lock, &(struct timespec){time(NULL) + 1, 0});
+    }
+}
+
+static void leave(int i) {
+    pthread_mutex_lock(&lock);
+    if (links[i].far >= 0) close(links[i].far);
+    close(links[i].near);
+    links[i].near = 0;
+    pthread_cond_signal(&freed);
+    pthread_mutex_unlock(&lock);
+}
+
+static int send_all(int to, const void *bytes, size_t length) {
+    for (size_t at = 0; at < length;) {
+        ssize_t sent = write(to, (const char *)bytes + at, length - at);
+        if (sent <= 0) return 0;
+        at += sent;
+    }
+    return 1;
+}
+
+static int take(int from, void *bytes, size_t length) { return recv(from, bytes, length, MSG_WAITALL) == (ssize_t)length; }
+
+static void *pump(void *both) {
+    struct pair p = *(struct pair *)both;
+    char buffer[65536];
+    ssize_t n;
+    while ((n = read(p.from, buffer, sizeof buffer)) > 0 && send_all(p.to, buffer, n)) *p.used = time(NULL);
+    shutdown(p.from, SHUT_RD);
+    shutdown(p.to, SHUT_WR);
+    return NULL;
+}
+
+static int reach(struct place want) {
+    struct sockaddr_vm mac = {.svm_family = AF_VSOCK, .svm_cid = VMADDR_CID_HOST, .svm_port = 1025};
+    int far = socket(AF_VSOCK, SOCK_STREAM, 0);
+    char worked;
+    if (far < 0) return -1;
+    if (connect(far, (struct sockaddr *)&mac, sizeof mac) == 0 && send_all(far, &want, sizeof want) && take(far, &worked, 1)) return far;
+    close(far);
+    return -1;
+}
+
+static void *carry(void *socket) {
+    int near = (intptr_t)socket, far = -1, i = enter(near);
+    struct sockaddr_in want;
+    socklen_t size = sizeof want;
+    if (getsockopt(near, SOL_IP, SO_ORIGINAL_DST, &want, &size) == 0) far = reach((struct place){want.sin_addr, want.sin_port});
+    pthread_mutex_lock(&lock);
+    links[i].far = far;
+    pthread_mutex_unlock(&lock);
+    pthread_t back;
+    struct pair out = {near, far, &links[i].used}, in = {far, near, &links[i].used};
+    if (far < 0 || pthread_create(&back, NULL, pump, &in) != 0) {
+        setsockopt(near, SOL_SOCKET, SO_LINGER, &(struct linger){1, 0}, sizeof(struct linger));
+    } else {
+        pump(&out);
+        // Now and then the Mac does not hear that a connection ended, so it is told again.
+        while (pthread_timedjoin_np(back, NULL, &(struct timespec){time(NULL) + 1, 0}) != 0) shutdown(far, SHUT_WR);
+    }
+    leave(i);
+    return NULL;
+}
+
+static void *ask(void *asked) {
+    struct question *q = asked;
+    unsigned char answer[65536];
+    uint16_t length = htons(q->length);
+    int far = reach((struct place){{inet_addr("192.0.2.1")}, htons(53)});
+    if (far >= 0 && send_all(far, &length, 2) && send_all(far, q->bytes, q->length) && take(far, &length, 2) && take(far, answer, ntohs(length))) {
+        size_t n = ntohs(length);
+        // An answer that does not fit says so, and is then asked for over TCP.
+        if (n > (q->bytes[11] ? 1232 : 512)) { answer[2] |= 2; n = 12; memset(answer + 4, 0, 8); }
+        sendto(names, answer, n, 0, (struct sockaddr *)&q->who, sizeof q->who);
+    }
+    if (far >= 0) close(far);
+    sem_post(&asking);
+    free(q);
+    return NULL;
+}
+
+static void *hear(void *none) {
+    pthread_t t;
+    for (;;) {
+        struct question *q = malloc(sizeof *q);
+        socklen_t size = sizeof q->who;
+        ssize_t n = recvfrom(names, q->bytes, sizeof q->bytes, 0, (struct sockaddr *)&q->who, &size);
+        if (n < 12) { free(q); continue; }
+        q->length = n;
+        sem_wait(&asking);
+        if (pthread_create(&t, NULL, ask, q) == 0) { pthread_detach(t); continue; }
+        sem_post(&asking);
+        free(q);
+    }
+    return none;
+}
+
+int main(void) {
+    struct sockaddr_in here = {.sin_family = AF_INET, .sin_port = htons(1025), .sin_addr = {inet_addr("192.0.2.2")}};
+    int door = socket(AF_INET, SOCK_STREAM, 0), on = 1;
+    pthread_t t;
+    signal(SIGPIPE, SIG_IGN);
+    names = socket(AF_INET, SOCK_DGRAM, 0);
+    setsockopt(door, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+    sem_init(&asking, 0, QUESTIONS);
+    if (bind(door, (struct sockaddr *)&here, sizeof here) || listen(door, 1024) || bind(names, (struct sockaddr *)&here, sizeof here)) { perror("way-out"); return 1; }
+    setrlimit(RLIMIT_NOFILE, &(struct rlimit){65536, 65536});
+    pthread_create(&t, NULL, hear, NULL);
+    for (;;) {
+        int near = accept(door, NULL, NULL);
+        if (near < 0) { usleep(10000); continue; }
+        if (pthread_create(&t, NULL, carry, (void *)(intptr_t)near) != 0) close(near); else pthread_detach(t);
+    }
+}
+"#

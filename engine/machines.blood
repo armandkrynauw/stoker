@@ -2,12 +2,10 @@
 /// so it outlives the helper that started it.
 namespace engine
 
-extern service Virtualization { fn host(folder: [u8], boot: [u8], mac: [u8], cpus: u32, memory_gb: u32, keep: i32) -> i32 = "stoker_machine"; }
+extern service Virtualization { fn host(folder: [u8], boot: [u8], mac: [u8], cpus: u32, memory_gb: u32, first: i32) -> i32 = "stoker_machine"; }
 
 /// A machine that a job runs in. The others are the ones that images are built in.
 const RUNS: str = "run-"
-/// The place on the network of the machine that builds images. Runners have their slot.
-const BUILDER: u64 = 200
 
 struct Machine { name: str, alive: bool }
 
@@ -33,19 +31,18 @@ fn keep(name: str, repo: str, version: i64) needs { World } fails { Trouble } {
     let _ = run("/bin/mv", ["-f", "${machine_dir(name)}/cache", kept_path(repo)])?
 }
 
-/// Runs one machine until it shuts down. Arguments: its name, place, CPUs and memory, and `first` for a first start.
+/// Runs one machine until it shuts down. Arguments: its name, CPUs and memory, and `first` for a first start.
 fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, Virtualization } {
-    if args.len() < 5 { return 2u8 }
-    let first = args[4] == "first"
-    let place = std.num.parse_u64(args[1]) ?? 0
+    if args.len() < 4 { return 2u8 }
+    let first = args[3] == "first"
     let id = "${std.sys.Clock.wall().ns}"
     while id.len() < 32 { id = "0$id" }
     // The middle ones keep the kernel from filling memory that nothing uses, because the Mac never gets a touched page back.
     let boot = "console=hvc0 root=/dev/vda rw quiet panic=1 zswap.enabled=1 init_on_alloc=0 swiotlb=noforce cma=0 systemd.hostname=${args[0]} systemd.machine_id=$id${if first { " ds=nocloud" } else { "" }}"
-    // An address of its own for each place, used again and again, because macOS remembers 250 addresses for a day.
-    let mac = "52:5e:70:${two_hex(mark(home()) % 256)}:00:${two_hex(place % 256)}"
-    let cpus = std.num.parse_u64(args[2]) ?? 2
-    let memory = std.num.parse_u64(args[3]) ?? 4
+    // The same address again and again, because macOS remembers 250 addresses for a day.
+    let mac = "52:5e:70:${two_hex(mark(home()) % 256)}:00:c8"
+    let cpus = std.num.parse_u64(args[1]) ?? 2
+    let memory = std.num.parse_u64(args[2]) ?? 4
     let ended = Virtualization.host(std.bytes.of_str(machine_dir(args[0])), std.bytes.of_str(boot), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), if first { 1i32 } else { 0i32 })
     if ended == 0 { 0u8 } else { 1u8 }
 }
@@ -72,21 +69,21 @@ fn alive(name: str) -> bool needs { World } {
 }
 
 /// Copies a disk without using space until something is written, and starts a machine from it.
-fn start_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, first: bool) needs { World } fails { Trouble } {
-    let _ = launch_machine(name, from, place, cpus, memory_gb, first)?
+fn start_machine(name: str, from: str, cpus: u64, memory_gb: u64, first: bool) needs { World } fails { Trouble } {
+    let _ = launch_machine(name, from, cpus, memory_gb, first)?
     await_machine(name)?
 }
 
 /// Starts it without waiting, so that several machines can start side by side. With a `repo`, the machine also gets
 /// that repository's kept downloads, and the answer is their version.
-fn launch_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, first: bool, repo: str = "") -> i64 needs { World } fails { Trouble } {
+fn launch_machine(name: str, from: str, cpus: u64, memory_gb: u64, first: bool, repo: str = "") -> i64 needs { World } fails { Trouble } {
     delete_machine(name)
     let dir = machine_dir(name)
     let _ = run("/bin/mkdir", ["-p", dir.clone()])?
     let _ = run("/bin/cp", ["-c", "$from/disk", "$from/kernel", dir.clone()])?
     if first { let _ = run("/bin/cp", ["-c", "$from/seed.iso", dir.clone()])? }
     let version = if repo.is_empty() { 0i64 } else { lend(name, repo)? }
-    let _ = run("/bin/sh", ["-c", "nohup \"$$@\" > \"$$0/host.log\" 2>&1 &", dir.clone(), self_path(), "machine", name.clone(), "$place", "$cpus", "$memory_gb", if first { "first" } else { "again" }])?
+    let _ = run("/bin/sh", ["-c", "nohup \"$$@\" > \"$$0/host.log\" 2>&1 &", dir.clone(), self_path(), "machine", name.clone(), "$cpus", "$memory_gb", if first { "first" } else { "again" }])?
     version
 }
 
