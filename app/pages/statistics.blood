@@ -26,9 +26,9 @@ fn statistics_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
 }
 
 fn total(mut v: ui.View<Msg>, key: str, name: str, value: str, note: str, ink: ui.Color, p: Pal) {
-    v.col(key, ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
+    v.col(key, ui.Box { w: if note.is_empty() { .Fill } else { .Hug }, h: .Hug, gap: 2.0 }) { mut v =>
         say(mut v, "n", name, 12.0, REG, p.soft)
-        v.row("v", ui.Box { h: .Hug, gap: 7.0, align: .End }) { mut v =>
+        v.row("v", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .End }) { mut v =>
             say(mut v, "value", value, 22.0, SEMI, ink)
             if !note.is_empty() { v.row("note", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 3.0 } }) { mut v => say(mut v, "t", note, 12.0, REG, p.soft) } }
         }
@@ -77,28 +77,30 @@ fn day_bars(days: Vec<core.Day>, p: Pal, mut v: ui.View<Msg>) {
     }
 }
 
-const SHARE_W: f32 = 62.0
-const TIME_W: f32 = 82.0
+const SHARE_W: f32 = 40.0
+const TIME_W: f32 = 64.0
+const MEMORY_W: f32 = 84.0
+const APART: f32 = 14.0
 
 fn job_table(m: Model, all: Vec<core.Usual>, p: Pal, mut v: ui.View<Msg>) {
     section(mut v, "kinds", "Each job", p) { mut v =>
-        v.row("head", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(36.0), gap: APART, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
             line(mut v, "n", "Name", 12.0, REG, p.soft)
             right(mut v, "runs", "Runs", SHARE_W, p.soft)
             right(mut v, "failed", "Failed", SHARE_W, p.soft)
             right(mut v, "took", "Usual time", TIME_W, p.soft)
             right(mut v, "wait", "Usual wait", TIME_W, p.soft)
-            right(mut v, "memory", "Most memory", TIME_W, p.soft)
+            right(mut v, "memory", "Most memory", MEMORY_W, p.soft)
         }
         for i in 0..std.num.min(all.len(), 30) {
             let u = all[i]
-            v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-                line(mut v, "n", if m.cfg.repos.len() > 1 { "${u.name} in ${core.short(u.repo)}" } else { u.name.clone() }, 13.0, MED, p.text)
+            v.row_ix(i, ui.Box { h: .Hug, min_h: 36.0, gap: APART, align: .Center, pad: ui.Insets.xy(16.0, 8.0) }) { mut v =>
+                whole(mut v, "n", if m.cfg.repos.len() > 1 { "${u.name} in ${core.short(u.repo)}" } else { u.name.clone() }, 13.0, MED, p.text)
                 right(mut v, "runs", "${u.runs}", SHARE_W, p.text)
                 right(mut v, "failed", "${u.failed_percent}%", SHARE_W, p.text)
                 right(mut v, "took", core.span(u.took), TIME_W, p.text)
                 right(mut v, "wait", core.span(u.waited), TIME_W, p.soft)
-                right(mut v, "memory", if u.memory_mb == 0 { "" } else { core.size(u.memory_mb) }, TIME_W, p.soft)
+                right(mut v, "memory", if u.memory_mb == 0 { "" } else { core.size(u.memory_mb) }, MEMORY_W, p.soft)
             }
         }
     }
