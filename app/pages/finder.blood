@@ -1,0 +1,52 @@
+/// The list of commands over the window, opened with Command K.
+namespace stoker
+
+const FOUND: u64 = 9
+const FOUND_ROW: f32 = 38.0
+
+/// The field's place in the window, for moving the keyboard to it.
+fn finder_field() -> ui.Id { ui.Id.root().child("window").child("finder").child("center").child("panel").child("ask").child("field") }
+
+fn finder(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    v.stack("finder", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if m.light() { 0.18 } else { 0.4 })) }), w: .Fill, h: .Fill }) { mut v =>
+        v.rect("behind", ui.Box { style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }), w: .Fill, h: .Fill })
+        v.on_click(.Find(false))
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: PAD, top: 96.0, right: PAD, bottom: 0.0 } }) { mut v =>
+            v.col("panel", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: true, clip_children: true, bg: .Some(p.card), border: .Some(p.line), border_w: 1.0, radius: 12.0 }), w: .Fixed(560.0), h: .Hug }) { mut v =>
+                v.describe_dialog()
+                let st = v.style(ui.Style { font: ui.Font.sized(15.0, REG), color: .Some(if m.typed.is_empty() { p.soft } else { p.text }), caret_ink: .Some(p.text), bg: .Some(p.card), pad: ui.Insets.all(0.0) })
+                v.row("ask", ui.Box { h: .Fixed(50.0), gap: 11.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+                    glyph(mut v, "i", "magnifyingglass", 14.0, p.soft)
+                    v.field("field", "Search pages, actions and jobs", m.typed, ui.FieldSpec { h: .Fixed(22.0), style: st }) { move s => Msg.Type(move s) }
+                    v.on_key(.Escape, ui.Mods {}, .Find(false))
+                    v.on_key(.Down, ui.Mods {}, .Step(true))
+                    v.on_key(.Up, ui.Mods {}, .Step(false))
+                    v.on_key(.Enter, ui.Mods {}, .Choose(m.picked))
+                }
+                v.key(.Escape, ui.Mods {}, .Find(false))
+                v.rect("under", ui.Box { style: v.style(ui.Style { bg: .Some(p.line) }), w: .Fill, h: .Fixed(1.0) })
+                found(m, p, mut v)
+            }
+        }
+    }
+}
+
+/// Always as high as a full list, so that nothing moves while one types.
+fn found(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let all = m.commands()
+    let from = if m.picked < FOUND { 0u64 } else { m.picked - FOUND + 1 }
+    v.col("found", ui.Box { h: .Fixed(FOUND_ROW * FOUND.to_f32() + 12.0), pad: ui.Insets.all(6.0) }) { mut v =>
+        if all.is_empty() { v.row("none", ui.Box { h: .Fixed(FOUND_ROW), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => say(mut v, "t", "Nothing has this name.", 13.0, REG, p.soft) } }
+        for i in from..std.num.min(all.len(), from + FOUND) {
+            let c = all[i]
+            let on = i == m.picked
+            v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(if on { p.raised } else { p.card }), hover_bg: .Some(p.raised), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) }), h: .Fixed(FOUND_ROW), gap: 11.0, align: .Center }) { mut v =>
+                v.on_click(.Choose(i))
+                glyph(mut v, "i", c.icon, 14.0, if on { p.text } else { p.soft })
+                line(mut v, "n", c.name, 13.0, MED, p.text)
+                if !c.about.is_empty() { say(mut v, "about", c.about, 12.5, REG, p.soft) }
+            }
+        }
+    }
+}

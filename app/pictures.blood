@@ -2,7 +2,7 @@
 namespace stoker
 
 /// Arguments: the file to write, then the page (`jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
-/// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall` and `click=x,y`.
+/// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall` `click=x,y`, and `find` or `find=words` for the commands.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
     let wide: f32 = if args.contains("narrow") { 780.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
@@ -28,6 +28,16 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
         w.input(mut m, .Tick { now_ns: at })
         let next = w.step_host(m, mut sh)
         let _ = sh.present_offscreen(mut w, next, false)
+    }
+    for a in args {
+        if !a.starts_with("find") { continue }
+        w.input(mut m, .Key { key: .Char('k'), mods: ui.Mods { cmd: true } })
+        let next = w.step_host(m, mut sh)
+        let _ = sh.present_offscreen(mut w, next, false)
+        if a.starts_with("find=") { w.input(mut m, .Commit { text: a.replace("find=", "") }) }
+        if args.contains("down") { w.input(mut m, .Key { key: .Down }) }
+        if args.contains("return") { w.input(mut m, .Key { key: .Enter }) }
+        if args.contains("escape") { w.input(mut m, .Key { key: .Escape }) }
     }
     at += 400_000_000
     w.input(mut m, .Tick { now_ns: at })
