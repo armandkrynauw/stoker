@@ -70,6 +70,8 @@ pub enum Stage { Download, Install, Script, Finish }
 pub struct Image {
     pub repo: str
     pub build: Build = .Missing
+    /// Whether the disk of an earlier build is there and made by the same scripts, so that jobs can go on meanwhile.
+    pub spare: bool = false
     pub stage: Stage = .Download
     /// When this stage began, and when the build did.
     pub stage_at: i64 = 0
