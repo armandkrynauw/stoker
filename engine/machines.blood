@@ -41,7 +41,7 @@ fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, Virtua
     let id = "${std.sys.Clock.wall().ns}"
     while id.len() < 32 { id = "0$id" }
     // The middle ones keep the kernel from filling memory that nothing uses, because the Mac never gets a touched page back.
-    let boot = "console=hvc0 root=/dev/vda rw quiet zswap.enabled=1 init_on_alloc=0 swiotlb=noforce cma=0 systemd.hostname=${args[0]} systemd.machine_id=$id${if first { " ds=nocloud" } else { "" }}"
+    let boot = "console=hvc0 root=/dev/vda rw quiet panic=1 zswap.enabled=1 init_on_alloc=0 swiotlb=noforce cma=0 systemd.hostname=${args[0]} systemd.machine_id=$id${if first { " ds=nocloud" } else { "" }}"
     // An address of its own for each place, used again and again, because macOS remembers 250 addresses for a day.
     let mac = "52:5e:70:${two_hex(mark(home()) % 256)}:00:${two_hex(place % 256)}"
     let cpus = std.num.parse_u64(args[2]) ?? 2
@@ -92,8 +92,10 @@ fn launch_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, f
 
 fn await_machine(name: str) needs { World } fails { Trouble } {
     let dir = machine_dir(name)
-    for _ in 0..600 {
+    let began = now()
+    while now() - began < 60 {
         std.sys.Clock.sleep(std.time.millis(100))
+        if now() - began > 3 && !alive(name) { break }
         try { let _ = inside(name, "true", [], "", 5)?; return } catch { Trouble { .. } => () }
     }
     let why = last_line(std.sys.Fs.read_text("$dir/host.log") ?? "")
@@ -139,7 +141,7 @@ fn inside(name: str, script: str, args: Vec<str>, input: str, seconds: u64 = 20,
         child.write_all("${base64("$set\n$script")}\n${base64(input)}\n") ?? ()
         child.close()?
     } catch { std.sys.IoError { .. } => fail trouble("The Linux machine does not answer") }
-    let said = if log.is_empty() { out.stdout.clone() } else { std.sys.Fs.read_text(log) ?? "" }
+    let said = if log.is_empty() { out.stdout.clone() } else { run("/bin/sh", ["-c", "tail -c 4000 \"$$0\" | $PLAIN", log.clone()]) ?? "" }
     let lines = said.trim_end().lines()
     let end = if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }
     if !end.starts_with("exit ") { fail trouble("The Linux machine does not answer") }
@@ -147,6 +149,9 @@ fn inside(name: str, script: str, args: Vec<str>, input: str, seconds: u64 = 20,
     if end != "exit 0" { fail trouble(last_line(body)) }
     if log.is_empty() { body } else { "" }
 }
+
+/// Drops bytes that are not UTF-8, which any program may print.
+const PLAIN: str = "/usr/bin/iconv -c -f utf-8 -t utf-8"
 
 fn base64(s: str) -> str {
     let out = std.Vec.zeroed_u8(std.enc.base64_encoded_len(s.len(), .Standard))

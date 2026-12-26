@@ -94,7 +94,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, ui.desktop.Creden
     try {
         reconcile(mut s, mut m, t)
         watch(c, mut s, mut m, t)
-        for r in mut s.runners { probe(mut r) }
+        for r in mut s.runners { probe(mut r); give_up(mut r, t) }
         finish(mut s, mut m, t)
         settle(c, mut s, m, t)
         let ready = startable(s, m)
@@ -137,6 +137,7 @@ fn image_of(repo: str, mut m: Memory) -> core.Image needs { World } {
     if i.build == .Building {
         if now() - i.began < 10 || builds(repo) { return i }
         // The Mac restarted or the build crashed.
+        delete_machine(draft_of(repo))
         i.build = .Failed
         i.stage = .Download
     }
@@ -241,9 +242,10 @@ fn watch(c: core.Config, mut s: core.State, mut m: Memory, t: str) needs { World
 /// Reads one runner's use of the CPU and memory, and whether it has ended.
 fn probe(mut r: core.Runner) needs { World } {
     if r.github == 0 { return }
-    let said = inside(r.name, PROBE, ["${now()}"], "", 10) ?? ""
+    let said = inside(r.name, PROBE, ["${now()}"], "", 5) ?? ""
     let lines = said.lines()
-    if lines.len() < 3 { return }
+    if lines.len() < 3 { if r.silent == 0 { r.silent = now() }; return }
+    r.silent = 0
     if lines[0] == "inactive" || lines[0] == "failed" { r.phase = .Stopping }
     let used = std.num.parse_u64(lines[1]) ?? 0
     let at = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
@@ -265,6 +267,13 @@ fn probe(mut r: core.Runner) needs { World } {
     }
 }
 
+/// Lets go of a machine that stopped answering, once GitHub says that its job is over or when it has none.
+fn give_up(mut r: core.Runner, t: str) needs { World } {
+    if r.silent == 0 || now() - r.silent < 20 { return }
+    let over = if r.job is .Some(j) { try { let o = job_now(j.repo, j.id, t)?.outcome; o != .Running && o != .Waiting } catch { Trouble { .. } => false } } else { true }
+    if over { r.phase = .Stopping }
+}
+
 /// Keeps a long job's history short by letting go of every second look.
 fn thin(mut load: Vec<core.Load>) {
     if load.len() <= LOOKS { return }
@@ -277,12 +286,14 @@ fn thin(mut load: Vec<core.Load>) {
 fn finish(mut s: core.State, mut m: Memory, t: str) needs { World } {
     for r in s.runners {
         if r.phase != .Stopping { continue }
-        let log = inside(r.name, "journalctl -u stoker-runner --no-pager -o cat", [], "") ?? ""
-        std.sys.write_text(log_path("last-runner"), log) ?? ()
+        if r.silent == 0 {
+            let log = inside(r.name, "journalctl -u stoker-runner --no-pager -o cat", [], "") ?? ""
+            std.sys.write_text(log_path("last-runner"), log) ?? ()
+        }
         let had: Option<core.Job> = if r.job is .Some(j) { .Some(j.clone()) } else { try { job_had_by(r.repo, r.name, [x.0.clone() for x in m.missed if x.0.repo == r.repo], t)? } catch { Trouble { .. } => .None } }
         if had is .Some(j) {
             s.unsettled.push(core.Job { memory_gb: r.memory_gb, ..j.clone() })
-            try { if passed_on_main(r.repo, j.id, t)? { keep(r.name, r.repo, r.kept)? } } catch { Trouble { .. } => () }
+            try { if r.silent == 0 && passed_on_main(r.repo, j.id, t)? { keep(r.name, r.repo, r.kept)? } } catch { Trouble { .. } => () }
         } else {
             unregister(r.repo, r.github, t) ?? ()
             // Without a pause, a runner that cannot work would be replaced for ever.
