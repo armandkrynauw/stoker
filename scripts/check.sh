@@ -2,6 +2,7 @@
 # Everything a change must pass. CI runs this and nothing else.
 set -euo pipefail
 cd "$(dirname "$0")/.."; export PATH="$HOME/.blood/bin:$PATH"
+blood pkg fetch
 blood check --all-errors
 blood test & test=$!
 blood lint & lint=$!
