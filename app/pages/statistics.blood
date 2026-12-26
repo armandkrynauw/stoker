@@ -4,32 +4,30 @@ namespace stoker
 const BARS_H: f32 = 96.0
 
 fn statistics_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
-    let from = core.first_day(m.now, m.ahead, m.days)
-    let past = [x.clone() for x in m.past if x.at >= from]
     frame(mut v, "statistics", "Statistics", .None, p, { mut v =>
         choices_row(mut v, "days", p) { mut v =>
             choice(mut v, "week", "7 days", m.days == 7, p, .Days(7))
             choice(mut v, "month", "30 days", m.days == 30, p, .Days(30))
         }
     }) { mut v =>
-        if past.is_empty() { say(mut v, "none", "No job finished in the last ${m.days} days.", 13.0, REG, p.soft); return }
-        let all = core.usual(past)
+        let .Some(sums) = m.sums else { return }
+        let .Some(all) = sums.all else { say(mut v, "none", "No job finished in the last ${m.days} days.", 13.0, REG, p.soft); return }
         v.row("totals", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-            total(mut v, "runs", "Jobs", "${all.runs}", "", p.text, p)
-            total(mut v, "failed", "Failed", "${all.failed_percent}%", "", p.text, p)
-            total(mut v, "wait", "Usual wait", core.span(all.waited), "", p.text, p)
-            total(mut v, "saved", "Saved", core.dollars(core.cents_saved(past, from)), "at GitHub's price", p.text, p)
+            total(mut v, "runs", "Jobs", "${all.runs}", "", p)
+            total(mut v, "failed", "Failed", "${all.failed_percent}%", "", p)
+            total(mut v, "wait", "Usual wait", core.span(all.waited), "", p)
+            total(mut v, "saved", "Saved", core.dollars(sums.saved), "at GitHub's price", p)
         }
-        day_bars(core.by_day(past, from, m.days), p, mut v)
-        job_table(m, core.by_job(past, from), p, mut v)
+        day_bars(sums.days, p, mut v)
+        job_table(m, sums.kinds, p, mut v)
     }
 }
 
-fn total(mut v: ui.View<Msg>, key: str, name: str, value: str, note: str, ink: ui.Color, p: Pal) {
+fn total(mut v: ui.View<Msg>, key: str, name: str, value: str, note: str, p: Pal) {
     v.col(key, ui.Box { w: if note.is_empty() { .Fill } else { .Hug }, h: .Hug, gap: 2.0 }) { mut v =>
         say(mut v, "n", name, 12.0, REG, p.soft)
         v.row("v", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .End }) { mut v =>
-            say(mut v, "value", value, 22.0, SEMI, ink)
+            say(mut v, "value", value, 22.0, SEMI, p.text)
             if !note.is_empty() { v.row("note", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 3.0 } }) { mut v => say(mut v, "t", note, 12.0, REG, p.soft) } }
         }
     }

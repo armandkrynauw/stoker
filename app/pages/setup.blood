@@ -6,7 +6,7 @@ fn setup_page(m: Model, repo: str, p: Pal, mut v: ui.View<Msg>) {
     let connected = m.st.token
     let chosen = connected && !repo.is_empty()
     let ready = chosen && image.build == .Ready
-    let jobs = [j.clone() for j in m.jobs() if j.repo == repo && chosen]
+    let jobs: Option<Vec<core.Job>> = if chosen { m.listed() } else { .None }
     frame(mut v, "setup", if m.cfg.repos.is_empty() || m.cfg.repos.len() == 1 && chosen { "Set up Stoker" } else { "Add repository" }, .None, p, { mut v => v.space() }) { mut v =>
         stage(mut v, 1, "Connect GitHub", connected, true, p) { mut v =>
             if !connected {
@@ -24,8 +24,8 @@ fn setup_page(m: Model, repo: str, p: Pal, mut v: ui.View<Msg>) {
                 image_card(m, repo, "", p, mut v)
             }
         }
-        stage(mut v, 4, "Send it a job", !jobs.is_empty(), chosen, p) { mut v =>
-            if chosen {
+        stage(mut v, 4, "Send it a job", !(jobs ?? []).is_empty(), chosen, p) { mut v =>
+            if jobs is .Some(jobs) {
                 if jobs.is_empty() {
                     send_card(m, repo, "", p, mut v)
                     say(mut v, "wait", "The first job will appear here.", 13.0, REG, p.soft)

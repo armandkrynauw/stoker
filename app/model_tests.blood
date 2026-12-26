@@ -65,6 +65,20 @@ test "what is picked in the list of commands is always in view" (_seed: u64, tur
     }
 }
 
+test "a repository's page waits for its own jobs instead of saying that it has none" {
+    let old = core.Job { id: 1, repo: "a/quiet", name: "test", outcome: .Passed }
+    let m = Model { recent: [core.Job { id: 2, repo: "a/busy", name: "test", outcome: .Passed }] }
+    click(mut m, .Go(.Repo("a/quiet")))
+    assert m.listed() is .None
+    m.found = .Some(Found { repo: "a/quiet", only_failed: false, jobs: [old.clone()] })
+    assert m.listed() == .Some([old.clone()])
+    click(mut m, .Go(.Job(1)))
+    assert m.job(1) == .Some(old)
+    click(mut m, .Go(.Jobs))
+    click(mut m, .OnlyFailed(true))
+    assert m.listed() is .None
+}
+
 test "a refused address is never shown, only the repository it belongs to" {
     let m = Model { st: core.State { problem: "The token has no access to /repos/a/shop/actions/runs?status=queued&per_page=30" } }
     let said = m.trouble() ?? Trouble { title: "", text: "/" }
