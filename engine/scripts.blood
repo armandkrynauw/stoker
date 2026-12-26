@@ -238,3 +238,22 @@ const LISTEN: str = r#"
 f=$(ls -t /opt/runner/_diag/pages/*.log 2> /dev/null | head -1)
 [ -z "$f" ] || tail -c 20000 "$f" | tail -n 60 | sed -E 's/^[0-9-]+T[0-9:.]+Z //'
 "#
+
+/// Connects a terminal on the Mac to `LOGIN` in the machine whose folder it is in.
+const SHELL: str = r#"#!/bin/bash
+cd "$(dirname "$0")" || exit 1
+was=$(stty -g); read -r rows columns < <(stty size)
+trap 'kill $! 2> /dev/null; stty "$was"; clear; echo "The terminal is closed."' EXIT
+clear
+ask=$(printf 'set -- %s %s\n%s' "$rows" "$columns" "$(base64 -d <<< ASK)" | base64)
+stty raw -echo
+nc -U door < <(printf '%s\n\n' "$ask"; exec cat)
+"#
+
+/// A shell as the user that jobs run as, in the folder of the job. Arguments: the terminal's rows and columns.
+/// Its standard output is the socket, which is read too, because standard input has already ended.
+const LOGIN: str = r#"
+cd /opt/runner/_work 2> /dev/null || cd ~runner
+for at in */*/.git; do [ -e "$at" ] && cd "${at%/.git}" && break; done
+exec script -qfc "stty rows $1 cols $2; exec sudo -u runner -H TERM=xterm-256color bash -i" /dev/null <&1
+"#

@@ -25,6 +25,7 @@ pub enum Msg {
     Go(Page),
     Pause,
     Stop(str),
+    Terminal(str),
     Visit(str),
     OnlyFailed(bool),
     Search(str),
@@ -55,7 +56,7 @@ pub enum Msg {
 
 /// Work the window asks of the outside.
 @derive(Eq)
-pub enum Task { Save, Order(core.Order), Visit(str), EditScript(str), Copy(str), PasteToken, ForgetToken }
+pub enum Task { Save, Order(core.Order), Visit(str), EditScript(str), Terminal(str), Copy(str), PasteToken, ForgetToken }
 
 pub struct Model {
     cfg: core.Config = core.Config {}
@@ -167,6 +168,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             for r in mut m.st.runners { if r.name == name { r.phase = .Cancelling } }
             m.todo.push(.Order(core.Order { verb: .Stop, name }))
         }
+        .Terminal(name) => m.todo.push(.Terminal(move name))
         .Visit(url) => m.todo.push(.Visit(move url))
         .OnlyFailed(yes) => m.only_failed = yes
         .Search(words) => m.search = move words

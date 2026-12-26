@@ -44,6 +44,7 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Git LFS, the GitHub CL
 - **x86-64.** Programs and containers made for x86-64 run too if Rosetta is installed on your Mac. To install it, run `softwareupdate --install-rosetta`.
 - **Battery.** Jobs wait until you plug in, unless you allow them.
 - **Sleep.** The Mac stays awake during jobs, unless you close the lid.
+- **Terminal.** Open a running job and choose **Open terminal** to look around its machine. It closes when the job ends.
 - **Token.** It stays in your Keychain.
 - **Network.** Jobs reach the internet over IPv4, but not your Mac or local network. A job with `sudo` can undo that, so only run code you trust.
 
