@@ -3,7 +3,6 @@ namespace stoker
 
 fn repo_page(m: Model, name: str, p: Pal, mut v: ui.View<Msg>) {
     frame(mut v, "repo", core.short(name), .None, p, { mut v => press(mut v, "open", "Open on GitHub", p, .Visit("https://github.com/$name")) }) { mut v =>
-        let jobs = [j.clone() for j in m.jobs() if j.repo == name]
         image_card(m, name, "Runner image", p, mut v)
         section(mut v, "size", "Each runner", p) { mut v =>
             setting(mut v, "cpus", "CPUs", "", p) { mut v => stepper(m, .Cpus, name, "", "CPUs", p, mut v) }
@@ -12,11 +11,13 @@ fn repo_page(m: Model, name: str, p: Pal, mut v: ui.View<Msg>) {
             rule(mut v, "b", p)
             setting(mut v, "ready", "Kept ready", "Jobs then start a few seconds sooner. Each one takes about 0.4 GB of memory while it waits.", p) { mut v => stepper(m, .Ready, name, "", "Kept ready", p, mut v) }
         }
-        if jobs.is_empty() { send_card(m, name, "Send it a job", p, mut v) }
-        else {
-            v.col("recent", ui.Box { gap: 10.0 }) { mut v =>
-                say(mut v, "h", "Jobs", 13.0, SEMI, p.text)
-                job_list(m, first(jobs, 8), name, p, mut v)
+        if m.listed() is .Some(jobs) {
+            if jobs.is_empty() { send_card(m, name, "Send it a job", p, mut v) }
+            else {
+                v.col("recent", ui.Box { gap: 10.0 }) { mut v =>
+                    say(mut v, "h", "Jobs", 13.0, SEMI, p.text)
+                    job_list(m, first(jobs, 8), name, p, mut v)
+                }
             }
         }
         v.row("end", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
