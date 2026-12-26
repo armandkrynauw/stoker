@@ -30,7 +30,7 @@ jobs:
           CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
           PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          [ -n "$CERTIFICATE" ] || { echo "::error::Add the SIGNING_CERTIFICATE and SIGNING_PASSWORD secrets first. README.md says how."; exit 1; }
+          [ -n "$CERTIFICATE" ] || { echo "::error::Add the SIGNING_CERTIFICATE and SIGNING_PASSWORD secrets first. CONTRIBUTING.md says how."; exit 1; }
           keychain="$RUNNER_TEMP/signing.keychain-db"
           lock="$(uuidgen)"
           security create-keychain -p "$lock" "$keychain"
