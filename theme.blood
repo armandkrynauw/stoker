@@ -71,4 +71,10 @@ fn icon_press(mut v: ui.View<Msg>, key: str, symbol: str, name: str, p: Pal, mov
 
 /// The scrolling page and its padded column; the caller ends both, the column first.
 fn open_page(mut v: ui.View<Msg>, key: str) -> ui.Group { v.open_scroll(key, ui.Box { w: .Fill, h: .Fill }) }
-fn open_column(mut v: ui.View<Msg>) -> ui.Group { v.open_col("in", ui.Box { gap: 30.0, pad: ui.Insets { left: EDGE, top: TOP, right: EDGE, bottom: 40.0 } }) }
+fn open_column(mut v: ui.View<Msg>) -> ui.Group {
+    let side = margin(v.width())
+    v.open_col("in", ui.Box { gap: 30.0, pad: ui.Insets { left: side, top: TOP, right: side, bottom: 40.0 } })
+}
+
+/// The space on either side of the column, which stays readable and centred in a wide window.
+fn margin(wide: f32) -> f32 { std.num.max(EDGE, (wide - 760.0) / 2.0) }

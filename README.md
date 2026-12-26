@@ -53,7 +53,7 @@ rm -r ~/Library/Application\ Support/Stoker /Applications/Stoker.app
 | --- | --- |
 | `./dev.sh` | Builds a signed development copy at `.build/stoker`. |
 | `blood test` | Runs the tests of the scaling rules and of what clicks do. |
-| `.build/stoker picture out.png` | Draws the window with sample data. Add `light`, `settings`, `welcome`, `choose`, `quiet`, `hold`, `failed`, `narrow` or `click=x,y`. |
+| `.build/stoker picture out.png` | Draws the window with sample data. Add `light`, `settings`, `welcome`, `choose`, `quiet`, `hold`, `failed`, `narrow`, `wide` or `click=x,y`. |
 | `bun test/github.ts` | Starts a fake GitHub on port 4777. Queue jobs with `curl 'localhost:4777/queue?names=a,b'`. |
 
 To try the helper against the fake GitHub, give it a folder of its own and copy `test/runner.sh` to `setup/test-demo.sh` in it:

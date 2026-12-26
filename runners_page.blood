@@ -115,7 +115,7 @@ const FIRE_H: f32 = 104.0
 fn fires(m: Model, p: Pal, mut v: ui.View<Msg>) {
     let places = std.num.max(m.cfg.max, m.st.runners.len())
     let across = std.num.min(ACROSS, places)
-    let w = (v.width() - EDGE * 2.0 - 10.0 * (across - 1).to_f32()) / across.to_f32()
+    let w = (v.width() - margin(v.width()) * 2.0 - 10.0 * (across - 1).to_f32()) / across.to_f32()
     v.col("fires", ui.Box { gap: 10.0 }) { mut v =>
         for row in 0..((places + across - 1) / across) {
             v.row_ix(row, ui.Box { h: .Hug, gap: 10.0 }) { mut v =>

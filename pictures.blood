@@ -2,10 +2,10 @@
 namespace stoker
 
 /// Arguments: the file to write, then any of `light`, `settings`, `welcome`, `choose`, `quiet`, `hold`, `failed`,
-/// `narrow` and `click=x,y`.
+/// `narrow`, `wide` and `click=x,y`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
-    let wide: f32 = if args.contains("narrow") { 620.0 } else { WIDE }
+    let wide: f32 = if args.contains("narrow") { 620.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
     let sh = ui.Window.open(wide, TALL, "Stoker", if m.light { .Light } else { .Dark }, .Headless {})
     if !sh.is_open() { return 2u8 }
     let w = ui.Scene.open<Msg>(4000, wide, TALL)
