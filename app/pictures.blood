@@ -3,7 +3,7 @@ namespace stoker
 
 /// Arguments: the file to write, then the page (`jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
 /// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall`, `short`, `click=x,y`,
-/// `tab=times`, and `find` or `find=words` for the commands.
+/// `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times` or `wheel=points`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
     let wide: f32 = if args.contains("narrow") { 780.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
@@ -36,7 +36,10 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
         let next = w.step_host(m, mut sh)
         let _ = sh.present_offscreen(mut w, next, false)
         if a.starts_with("find=") { w.input(mut m, .Commit { text: a.replace("find=", "") }) }
-        if args.contains("down") { w.input(mut m, .Key { key: .Down }) }
+        for b in args {
+            if b.starts_with("down=") { for _ in 0..(std.num.parse_u64(b.replace("down=", "")) ?? 0) { w.input(mut m, .Key { key: .Down }) } }
+            if b.starts_with("wheel=") { w.input(mut m, .Wheel { x: wide / 2.0, y: 250.0, dy: (std.num.parse_u64(b.replace("wheel=", "")) ?? 0).to_f32() }) }
+        }
         if args.contains("return") { w.input(mut m, .Key { key: .Enter }) }
         if args.contains("escape") { w.input(mut m, .Key { key: .Escape }) }
     }
@@ -59,6 +62,11 @@ const DEPOT: str = "acme/warehouse"
 
 fn sample_job(id: u64, name: str, repo: str, branch: str, outcome: core.Outcome, ago: i64, took: i64) -> core.Job {
     core.Job { id, repo: repo.clone(), name: name.clone(), workflow: "CI", branch: branch.clone(), url: "https://github.com", outcome, since: SAMPLE_NOW - ago, took, memory_gb: 4 }
+}
+
+/// The same job with a name from a matrix, and a branch and workflow that are as long as they get.
+fn long_job(j: core.Job) -> core.Job {
+    core.Job { name: "${j.name} (ubuntu-24.04, node 22, shard ${j.id % 4 + 1} of 4)", branch: "dependabot/npm_and_yarn/apps/web/types/react-dom-19.2.${j.id}", workflow: "Checks for every pull request", ..j.clone() }
 }
 
 fn sample_load(looks: u64, seed: u64) -> Vec<core.Load> {
@@ -147,6 +155,13 @@ fn sample(args: Vec<str>) -> Model {
     if args.contains("many") {
         m.cfg.max = 12
         for i in 3..9u64 { m.st.runners.push(core.Runner { name: "run-more-$i", repo: SHOP, slot: i, github: i, phase: .Busy, since: at - 20 - (i * 9).to_i64(), job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(6 + i * 3, i), ..sample_job(20 + i, if i % 2 == 0 { "test" } else { "components" }, SHOP, "faster-client-list", .Running, 20 + (i * 9).to_i64(), 0) }) }) }
+    }
+    if args.contains("long") {
+        for name in ["marketing-site", "design-tokens", "mobile", "docs", "infrastructure", "billing", "search", "playground", "payment-service", "notification-service", "customer-portal-frontend", "analytics", "identity", "reports"] { m.cfg.repos.push(core.Repo { name: "acme/$name" }) }
+        for r in mut m.st.runners { if r.job is .Some(had) { r.job = .Some(long_job(had)) } }
+        m.recent = [long_job(j) for j in m.recent]
+        m.past = [core.Past { name: "${p.name} (ubuntu-24.04, node 22, shard ${p.id % 4 + 1} of 4)", ..p.clone() } for p in m.past]
+        m.log.push("error: could not resolve \"@acme/design-tokens/dist/themes/high-contrast.css\" from \"apps/web/src/components/checkout/payment-method-selector.tsx\", is the package built?")
     }
     m.st.waiting = [sample_job(9, "check", SHOP, "float-the-offer-above-the-account", .Waiting, 12, 0)]
     m

@@ -102,13 +102,13 @@ fn runner_rows(m: Model, places: u64, p: Pal, mut v: ui.View<Msg>) {
 }
 
 fn runner_row(m: Model, r: core.Runner, j: core.Job, p: Pal, mut v: ui.View<Msg>) {
-    v.row(r.name, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) }), h: .Fixed(40.0) }) { mut v =>
+    v.row(r.name, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) }), h: .Hug, min_h: ROW_H }) { mut v =>
         v.on_click(.Go(.Job(j.id)))
-        ringed(mut v, 12.0, ui.Insets.xy(11.0, 0.0)) { mut v =>
-            v.col("n", ui.Box { w: .Fixed(110.0), h: .Hug }) { mut v => line(mut v, "t", j.name, 13.0, MED, p.text) }
+        ringed(mut v, 12.0, ui.Insets.xy(11.0, 5.0)) { mut v =>
+            whole(mut v, "n", j.name, 13.0, MED, p.text)
             line(mut v, "where", place(m, j, ""), 12.5, REG, p.soft)
-            v.col("s", ui.Box { w: .Fixed(140.0), h: .Hug }) { mut v => line(mut v, "t", if r.phase == .Cancelling { "Cancelling" } else { current(j) }, 12.5, REG, p.text) }
-            area(mut v, "cpu", 72.0, 22.0, [l.cpu for l in j.load], 100, p.fire)
+            line(mut v, "s", if r.phase == .Cancelling { "Cancelling" } else { current(j) }, 12.5, REG, p.text)
+            if v.width() >= 900.0 { area(mut v, "cpu", 72.0, 22.0, [l.cpu for l in j.load], 100, p.fire) }
             right(mut v, "time", core.span(m.now - r.since), 56.0, p.text)
             glyph(mut v, "go", "chevron.right", 9.0, p.soft)
         }
