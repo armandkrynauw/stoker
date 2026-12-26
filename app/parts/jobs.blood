@@ -5,7 +5,7 @@ namespace stoker
 fn outcome_glyph(mut v: ui.View<Msg>, o: core.Outcome, p: Pal) {
     let (name, ink) = match o {
         .Waiting => ("circle", p.soft)
-        .Running => ("circle.dotted", p.fire)
+        .Running => ("circle.inset.filled", p.fire)
         .Passed => ("checkmark", p.soft)
         .Failed => ("xmark", p.red)
         .Cancelled => ("minus", p.soft)
