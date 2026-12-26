@@ -1,0 +1,38 @@
+/// The names that workflows, files and machines go by.
+namespace core
+
+/// The label a workflow asks for with `runs-on`.
+pub const LABEL: str = "stoker"
+const LABELS: [str; 4] = ["self-hosted", "linux", "arm64", LABEL]
+
+/// Whether these runners can take a job that asks for `wanted`.
+pub fn takes(wanted: Vec<str>) -> bool {
+    let ours = false
+    for w in wanted {
+        let known = false
+        for l in LABELS { if w.lower() == l { known = true } }
+        if !known { return false }
+        if w.lower() == LABEL || w.lower() == "self-hosted" { ours = true }
+    }
+    ours
+}
+
+/// A repository's name as part of a machine or file name.
+pub fn slug(repo: str) -> str {
+    let out = ""
+    for c in repo.chars() {
+        let plain = (c >= 97u32 && c <= 122u32) || (c >= 48u32 && c <= 57u32)
+        let upper = c >= 65u32 && c <= 90u32
+        if plain { std.text.push_scalar(mut out, c) } else if upper { std.text.push_scalar(mut out, c + 32u32) } else { out.push("-") }
+    }
+    out
+}
+
+/// The repository without its owner.
+pub fn short(repo: str) -> str {
+    let parts = repo.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// Whether what somebody copied looks like a GitHub token.
+pub fn is_token(s: str) -> bool { s.len() >= 40 && s.len() < 300 && (s.starts_with("github_pat_") || s.starts_with("ghp_")) && !s.contains(" ") && !s.contains("\n") && !s.contains("\"") }

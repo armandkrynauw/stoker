@@ -1,0 +1,59 @@
+/// Everything that is pressed.
+namespace stoker
+
+/// A quiet button. Its resting fill shows that it can be pressed.
+fn press(mut v: ui.View<Msg>, key: str, text: str, p: Pal, move msg: Msg) { press_in(mut v, key, text, p.text, p, move msg) }
+
+fn press_in(mut v: ui.View<Msg>, key: str, text: str, ink: ui.Color, p: Pal, move msg: Msg) {
+    let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(ink), bg: .Some(p.raised), hover_bg: .Some(p.hover), radius: 7.0, pad: ui.Insets.xy(11.0, 6.0) })
+    v.button_styled(key, text, st, move msg)
+}
+
+/// The one filled button of a page.
+fn primary(mut v: ui.View<Msg>, key: str, text: str, p: Pal, move msg: Msg) {
+    let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(p.on_accent), bg: .Some(p.accent), hover_bg: .Some(p.accent), hover_opacity: .Some(0.9), radius: 7.0, pad: ui.Insets.xy(11.0, 6.0) })
+    v.button_styled(key, text, st, move msg)
+}
+
+/// A square button that only has an icon, so it says its name to a screen reader.
+fn icon_press(mut v: ui.View<Msg>, key: str, icon: str, name: str, can: bool, p: Pal, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(p.raised), hover_bg: .Some(if can { p.hover } else { p.raised }), radius: 7.0, opacity: if can { 1.0 } else { 0.45 } })
+    v.row(key, ui.Box { style: st, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe(if can { 0 } else { ui.DISABLED }, name)
+        glyph(mut v, "i", icon, 12.0, p.text)
+    }
+}
+
+/// A number with a button on either side.
+fn stepper(m: Model, what: Limit, repo: str, unit: str, name: str, p: Pal, mut v: ui.View<Msg>) {
+    let n = what.read(m.cfg, repo)
+    let (low, high) = what.bounds()
+    v.row("stepper", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
+        icon_press(mut v, "less", "minus", "Less: $name", n > low, p, .Turn { what, repo: repo.clone(), up: false })
+        v.text_box("v", "$n$unit", .Fixed(54.0), .Hug, v.style(ui.Style { font: ui.Font.sized(13.0, MED), color: .Some(p.text), text_align: .Some(.Center) }))
+        icon_press(mut v, "more", "plus", "More: $name", n < high, p, .Turn { what, repo: repo.clone(), up: true })
+    }
+}
+
+fn switch_mark(on: bool, p: Pal, mut v: ui.View<Msg>) {
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { p.accent } else { p.hover }), pad: ui.Insets.all(2.0), transition: .Curve(ui.motion.SNAP.enter) })
+    v.row("track", ui.Box { style: track, w: .Fixed(38.0), h: .Fixed(22.0) }) { mut v =>
+        if on { v.space() }
+        v.rect("thumb", ui.Box { style: v.style(ui.Style { corners: .Capsule, bg: .Some(if on { p.on_accent } else { p.text }) }), w: .Fixed(18.0), h: .Fixed(18.0) })
+    }
+}
+
+/// Two choices side by side, with the picked one filled.
+fn either(mut v: ui.View<Msg>, key: str, a: str, b: str, second: bool, p: Pal, move on_a: Msg, move on_b: Msg) {
+    v.row(key, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: 8.0, pad: ui.Insets.all(2.0) }), w: .Hug, h: .Hug }) { mut v =>
+        choice(mut v, "a", a, !second, p, move on_a)
+        choice(mut v, "b", b, second, p, move on_b)
+    }
+}
+
+fn choice(mut v: ui.View<Msg>, key: str, text: str, on: bool, p: Pal, move msg: Msg) {
+    let fill = if on { p.raised } else { p.card }
+    let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(if on { p.text } else { p.soft }), hover_color: .Some(p.text), bg: .Some(fill), hover_bg: .Some(fill), radius: 6.0, pad: ui.Insets.xy(10.0, 4.0) })
+    v.button_styled(key, text, st, move msg)
+}

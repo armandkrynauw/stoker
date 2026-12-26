@@ -1,0 +1,12 @@
+/// Every job that Stoker remembers.
+namespace stoker
+
+fn jobs_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let jobs = [j.clone() for j in m.jobs() if !m.only_failed || j.outcome == .Failed]
+    frame(mut v, "jobs", "Jobs", .None, p, { mut v =>
+        either(mut v, "which", "All", "Failed", m.only_failed, p, .OnlyFailed(false), .OnlyFailed(true))
+    }) { mut v =>
+        if jobs.is_empty() { say(mut v, "none", if m.only_failed { "No job has failed." } else { "Jobs appear here when GitHub sends them." }, 13.0, REG, p.soft) }
+        else { job_list(m, jobs, "", p, mut v) }
+    }
+}

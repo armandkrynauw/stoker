@@ -1,0 +1,307 @@
+/// The helper: looks at GitHub and the machines every few seconds and carries out the plan.
+namespace engine
+
+const TICK_SECONDS: i64 = 4
+/// Keeps the Mac awake between jobs that follow each other.
+const AWAKE_GRACE: i64 = 60
+const RECENT: u64 = 50
+/// The most looks at one job that are kept.
+const LOOKS: u64 = 180
+/// A build that has said nothing for this long lost its process.
+const BUILD_LIMIT: i64 = 2400
+
+/// What the helper remembers between looks but nobody else needs.
+struct Memory {
+    busy_at: i64 = 0
+    awake_at: i64 = 0
+    reached_at: i64 = 0
+    version_at: i64 = 0
+    version: str = ""
+    /// After a failed start, no new one before this moment.
+    retry_at: i64 = 0
+    /// When a runner last stopped by itself without a job.
+    failed_at: i64 = 0
+    /// Where to look for the result of jobs whose runner is gone.
+    unsettled: Vec<core.Job> = []
+}
+
+pub fn help() -> u8 needs { World, ui.desktop.CredentialHost } {
+    make_home()
+    let lock = try { std.sys.Fs.try_lock_path("${home()}/helper.lock")? } catch { std.sys.IoError { .. } => return 1u8 }
+    let .Some(held) = move lock else { return 0u8 }
+    defer held.release()
+    let s = read_state()
+    // A start that was cut short has no registration; its machine is deleted as unknown.
+    s.runners.retain { r => r.github > 0 }
+    let m = Memory {}
+    let me = self_path()
+    let mine = changed_at(me)
+    loop {
+        look(mut s, mut m)
+        s.beat = now()
+        save("${home()}/state.json", s)
+        // Uninstalling deletes the folder, and then nobody needs the helper.
+        if !(std.sys.Fs.exists(home()) ?? true) { break }
+        // macOS starts the helper again, and then it is the new version.
+        if changed_at(me) != mine { break }
+        std.sys.Clock.sleep(std.time.seconds(TICK_SECONDS))
+    }
+    0u8
+}
+
+fn changed_at(path: str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 } }
+
+fn look(mut s: core.State, mut m: Memory) needs { World, ui.desktop.CredentialHost } {
+    let c = read_config()
+    let t = token()
+    s.token = !t.is_empty()
+    s.problem = ""
+    for o in take_orders() { obey(o, mut s, mut m) }
+    s.images = []
+    for r in c.repos { s.images.push(image_of(r.name, mut m)) }
+    drop_disks(c)
+    if t.is_empty() {
+        s.waiting = []
+        s.reachable = []
+        for r in s.runners { if r.phase == .Ready { delete_machine(r.name) } }
+        s.runners.retain { r => r.phase != .Ready }
+        return
+    }
+    try {
+        if now() - m.reached_at > 300 { learn(c, mut s, t)?; m.reached_at = now() }
+        reconcile(mut s, mut m, t)
+        watch(c, mut s, mut m, t)?
+        for r in mut s.runners { probe(mut r) }
+        finish(mut s, mut m, t)
+        settle(mut s, mut m, t)
+        s.hold = hold_reason(c)
+        for step in core.plan(c, s.runners, startable(c, s), s.hold.is_empty() && now() >= m.retry_at, now()) {
+            match step {
+                .Start { repo } => if built(s, repo) { if c.find(repo) is .Some(r) { start(r, mut s, mut m, t)? } }
+                .Retire { name } => retire(name, mut s, t)
+            }
+        }
+        if now() - m.failed_at < 60 { s.problem = "A runner stopped before it took a job. Trying again in a minute." }
+    } catch { Trouble { said } => s.problem = said.clone() }
+    if c.awake { rest_later(s, mut m) }
+}
+
+/// Reads what changes slowly: what the token reaches, when it ends, and the workflow files.
+fn learn(c: core.Config, mut s: core.State, t: str) needs { World } fails { Trouble } {
+    s.reachable = repos_reached(t)?
+    s.token_ends = token_ends(t)
+    s.workflows = []
+    for r in c.repos { for w in workflows(r.name, t) ?? [] { s.workflows.push(w.clone()) } }
+    s.downloads_mb = size_mb("${home()}/cache") + size_mb("${home()}/base")
+}
+
+fn startable(_c: core.Config, s: core.State) -> Vec<core.Job> {
+    let jobs: Vec<core.Job> = []
+    for j in s.waiting { if built(s, j.repo) { jobs.push(j.clone()) } }
+    jobs
+}
+
+fn built(s: core.State, repo: str) -> bool {
+    for i in s.images { if i.repo == repo && !i.version.is_empty() && i.at > 0 && i.build != .Missing && i.build != .Failed { return i.build == .Ready } }
+    false
+}
+
+/// Reads how the image stands, and starts a build when it is missing or out of date.
+fn image_of(repo: str, mut m: Memory) -> core.Image needs { World } {
+    let i = read_image(repo)
+    if i.build == .Building {
+        if now() - i.at > BUILD_LIMIT { i.build = .Failed; save(image_path(repo), i) }
+        return i
+    }
+    if now() - m.version_at > 21600 {
+        m.version_at = now()
+        try { m.version = newest_runner()?.0 } catch { Trouble { .. } => () }
+    }
+    let changed = i.script != mark(setup_script(repo))
+    let old = !m.version.is_empty() && i.version != m.version
+    if i.build == .Missing || changed || (i.build == .Ready && old) { build_apart(repo); i.build = .Building }
+    i
+}
+
+/// Frees the space of repositories that were removed. Their setup scripts stay.
+fn drop_disks(c: core.Config) needs { World } {
+    let wanted: Vec<str> = []
+    for r in c.repos { wanted.push(core.slug(r.name)) }
+    for e in std.sys.Fs.list("${home()}/disks") ?? [] {
+        if wanted.contains(e.name) { continue }
+        std.sys.Fs.remove_tree("${home()}/disks/${e.name}") ?? ()
+        std.sys.Fs.remove("${home()}/images/${e.name}.json") ?? ()
+    }
+}
+
+/// Starts the build in a process of its own, so the helper keeps looking after the runners.
+fn build_apart(repo: str) needs { World } {
+    save(image_path(repo), core.Image { build: .Building, stage: .Download, stage_at: now(), began: now(), script: mark(setup_script(repo)), at: now(), ..read_image(repo) })
+    let _ = run("/bin/sh", ["-c", "nohup \"$$1\" image \"$$2\" >/dev/null 2>&1 &", "sh", self_path(), repo.clone()]) ?? ""
+}
+
+fn obey(o: core.Order, mut s: core.State, mut m: Memory) needs { World } {
+    match o.verb {
+        .Rebuild => build_apart(o.name)
+        .Refresh => { m.reached_at = 0; m.retry_at = 0 }
+        .Stop => for r in mut s.runners {
+            if r.name == o.name {
+                r.phase = .Cancelling
+                // The runner cancels its job and tells GitHub before it goes, so this must not wait for it.
+                let _ = inside(r.name, "systemctl stop --no-block stoker-runner", [], "") ?? ""
+            }
+        }
+    }
+}
+
+/// Makes the list match the machines that run, after a crash or a job that shut its machine down.
+fn reconcile(mut s: core.State, mut m: Memory, t: str) needs { World } {
+    let ours = machines()
+    let gone: Vec<str> = []
+    for r in s.runners {
+        if ours.any({ o => o.name == r.name && o.alive }) { continue }
+        if r.job is .Some(j) { m.unsettled.push(j.clone()) }
+        unregister(r.repo, r.github, t) ?? ()
+        gone.push(r.name.clone())
+    }
+    s.runners.retain { r => !gone.contains(r.name) }
+    for o in ours { if o.name.starts_with(RUNS) && !s.runners.any({ r => r.name == o.name }) { delete_machine(o.name) } }
+}
+
+/// Learns which jobs wait and which runner has which job.
+fn watch(c: core.Config, mut s: core.State, mut _m: Memory, t: str) needs { World } fails { Trouble } {
+    let waiting: Vec<core.Job> = []
+    for r in c.repos {
+        for pair in jobs_open(r.name, t)? {
+            let (j, who) = pair
+            if j.outcome == .Waiting { waiting.push(j.clone()); continue }
+            if j.outcome != .Running { continue }
+            for r in mut s.runners {
+                if r.name != who { continue }
+                if r.job is .Some(had) {
+                    let next = core.Job { steps: j.steps.clone(), ..had.clone() }
+                    r.job = .Some(move next)
+                    continue
+                }
+                r.phase = .Busy
+                r.since = j.since
+                r.job = .Some(core.Job { memory_gb: r.memory_gb, ..j.clone() })
+            }
+        }
+    }
+    waiting.sort_by { (a: core.Job, b: core.Job) -> Ordering => a.since.cmp(b.since) }
+    s.waiting = move waiting
+}
+
+/// Reads one runner's use of the CPU and memory, and whether it has ended.
+fn probe(mut r: core.Runner) needs { World } {
+    if r.github == 0 { return }
+    let said = inside(r.name, PROBE, ["${now()}"], "", 10) ?? ""
+    let lines = said.lines()
+    if lines.len() < 3 { return }
+    if lines[0] == "inactive" || lines[0] == "failed" { r.phase = .Stopping }
+    let used = std.num.parse_u64(lines[1]) ?? 0
+    let at = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
+    if r.sampled_ms > 0 && at > r.sampled_ms && used >= r.cpu_usec {
+        let cpu = std.num.min(100, (used - r.cpu_usec) / 10 / (at - r.sampled_ms) / std.num.max(1, r.cpus))
+        let load = core.Load { at: now(), cpu, memory_mb: (std.num.parse_u64(lines[2]) ?? 0) / 1024 }
+        if r.job is .Some(j) {
+            let next = j.clone()
+            next.load.push(load)
+            thin(mut next.load)
+            r.job = .Some(move next)
+        }
+    }
+    r.cpu_usec = used
+    r.sampled_ms = at
+    if r.job is .Some(j) {
+        let heard = inside(r.name, LISTEN, [], "", 10) ?? ""
+        if !heard.is_empty() { std.sys.Fs.write_atomic(log_path("job-${j.id}"), heard) ?? () }
+    }
+}
+
+/// Keeps a long job's history short by letting go of every second look.
+fn thin(mut load: Vec<core.Load>) {
+    if load.len() <= LOOKS { return }
+    let kept: Vec<core.Load> = []
+    for i in 0..load.len() { if i % 2 == 0 { kept.push(load[i]) } }
+    load = move kept
+}
+
+/// Deletes the machines whose runner has ended.
+fn finish(mut s: core.State, mut m: Memory, t: str) needs { World } {
+    for r in s.runners {
+        if r.phase != .Stopping { continue }
+        let log = inside(r.name, "journalctl -u stoker-runner --no-pager -o cat", [], "") ?? ""
+        std.sys.write_text(log_path("last-runner"), log) ?? ()
+        if r.job is .Some(j) { m.unsettled.push(j.clone()) }
+        else {
+            unregister(r.repo, r.github, t) ?? ()
+            // Without a pause, a runner that cannot work would be replaced for ever.
+            m.retry_at = now() + 60
+            m.failed_at = now()
+        }
+        delete_machine(r.name)
+    }
+    s.runners.retain { r => r.phase != .Stopping }
+}
+
+/// Asks GitHub how finished jobs ended.
+fn settle(mut s: core.State, mut m: Memory, t: str) needs { World } {
+    let still: Vec<core.Job> = []
+    for j in m.unsettled {
+        let ended = try { job_now(j.repo, j.id, t)? } catch { Trouble { .. } => j.clone() }
+        if ended.outcome == .Running && now() - j.since < 21600 { still.push(j.clone()); continue }
+        ended.load = j.load.clone()
+        ended.memory_gb = j.memory_gb
+        save_log(ended.repo, ended.id, t)
+        s.recent.reverse()
+        s.recent.push(move ended)
+        s.recent.reverse()
+        s.recent.truncate(RECENT)
+    }
+    m.unsettled = move still
+    drop_logs(s)
+}
+
+/// Frees the logs of jobs that are no longer remembered.
+fn drop_logs(s: core.State) needs { World } {
+    let kept = ["job-${j.id}.log" for j in s.recent]
+    for r in s.runners { if r.job is .Some(j) { kept.push("job-${j.id}.log") } }
+    for e in std.sys.Fs.list("${home()}/logs") ?? [] { if e.name.starts_with("job-") && !kept.contains(e.name) { std.sys.Fs.remove("${home()}/logs/${e.name}") ?? () } }
+}
+
+fn start(repo: core.Repo, mut s: core.State, mut m: Memory, t: str) needs { World } fails { Trouble } {
+    let name = "$RUNS${std.sys.Clock.wall().ns / 1_000_000 % 100_000_000}"
+    let slot = core.free_slot(s.runners)
+    s.runners.push(core.Runner { name: name.clone(), repo: repo.name.clone(), slot, since: now(), cpus: repo.cpus, memory_gb: repo.memory_gb })
+    save("${home()}/state.json", s)
+    try {
+        start_machine(name, disks_dir(repo.name), slot, repo.cpus, repo.memory_gb, false)?
+        let jit = register(repo.name, name, t)?
+        let _ = inside(name, LIGHT, ["${now()}"], jit.encoded_jit_config, 60)?
+        for r in mut s.runners { if r.name == name { r.github = jit.runner.id; r.phase = .Ready; r.since = now() } }
+    } catch {
+        Trouble { said } => {
+            delete_machine(name)
+            s.runners.retain { r => r.name != name }
+            m.retry_at = now() + 30
+            fail trouble("Could not start a runner. $said")
+        }
+    }
+}
+
+/// GitHub goes first: it refuses when the runner has just taken a job, and then the runner stays.
+fn retire(name: str, mut s: core.State, t: str) needs { World } {
+    for r in s.runners {
+        if r.name != name { continue }
+        try { unregister(r.repo, r.github, t)? } catch { Trouble { .. } => return }
+        delete_machine(name)
+    }
+    s.runners.retain { r => r.name != name }
+}
+
+fn rest_later(s: core.State, mut m: Memory) needs { World } {
+    for r in s.runners { if r.phase == .Busy { m.busy_at = now() } }
+    if now() - m.busy_at < AWAKE_GRACE && now() - m.awake_at >= 45 { stay_awake(); m.awake_at = now() }
+}

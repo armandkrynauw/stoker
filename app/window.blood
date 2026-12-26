@@ -1,0 +1,75 @@
+/// The window: shows what the helper last wrote down, and carries out what is clicked.
+namespace stoker
+
+const WIDE: f32 = 980.0
+const TALL: f32 = 680.0
+
+impl ui.App<Msg> for Model {
+    fn draw(m: Model, mut v: ui.View<Msg>) { draw(m, mut v) }
+    fn on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut m, msg.clone(), mut cmds) }
+}
+
+fn shell(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window_with(ui.app.MAIN, "Stoker", ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.app.Size.new(WIDE, TALL), min: .Some(ui.app.Size.new(780.0, 480.0)) }
+        theme: if m.light { .Light } else { .Dark }
+        capacity: 4000
+    })
+}
+
+fn window_draw(_w: ui.app.Main, m: Model, mut v: ui.View<Msg>) { draw(m, mut v) }
+
+fn open_window() -> u8 needs { engine.World, ui.WindowHost, ui.desktop.CredentialHost } {
+    engine.make_home()
+    let m = Model { cfg: engine.read_config() }
+    refresh(mut m)
+    m.page = m.home()
+    engine.install_helper()
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    r.set_idle_wait_ms(1000)
+    let shown = 0i64
+    while r.next(mut m, shell, window_draw, on) {
+        let did = !m.todo.is_empty()
+        for t in std.mem.take(mut m.todo) { carry_out(t, mut m) }
+        if !did && engine.now() == shown { continue }
+        refresh(mut m)
+        shown = m.now
+        let _ = r.send(mut m, ui.app.MAIN, .Tick, on)
+    }
+    0u8
+}
+
+fn refresh(mut m: Model) needs { engine.World } {
+    m.now = engine.now()
+    // What was just clicked stays on screen until the helper has seen it.
+    if !engine.orders_wait() { m.st = engine.read_state() }
+    m.light = engine.is_light()
+    let repo = match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
+    m.script = if repo.is_empty() { "" } else { engine.setup_script(repo) }
+    m.log = if m.page is .Job(id) { core.log_part(engine.log_end("job-$id", 400), 30) } else if repo.is_empty() { [] } else { engine.log_end("image-${core.slug(repo)}", 12) }
+}
+
+fn carry_out(t: Task, mut m: Model) needs { engine.World, ui.desktop.CredentialHost } {
+    match t {
+        .Save => engine.save_config(m.cfg)
+        .Order(o) => engine.send_order(o)
+        .Visit(url) => engine.visit(url)
+        .EditScript(repo) => engine.edit_script(repo)
+        .Copy(text) => engine.copy(text)
+        .PasteToken => {
+            let copied = engine.pasted()
+            if !core.is_token(copied) { m.note = "The clipboard has no GitHub token. Copy the token first."; return }
+            if !engine.keep_token(copied) { m.note = "The Keychain did not accept the token."; return }
+            engine.copy("")
+            m.st.token = true
+            m.st.problem = ""
+            engine.send_order(core.Order { verb: .Refresh })
+        }
+        .ForgetToken => {
+            engine.forget_token()
+            m.st.token = false
+            engine.send_order(core.Order { verb: .Refresh })
+        }
+    }
+}

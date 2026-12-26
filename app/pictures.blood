@@ -1,0 +1,117 @@
+/// Pictures of the window with made-up data, for checking its layout.
+namespace stoker
+
+/// Arguments: the file to write, then the page (`jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
+/// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall` and `click=x,y`.
+fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
+    let m = sample(args)
+    let wide: f32 = if args.contains("narrow") { 780.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
+    let tall: f32 = if args.contains("tall") { 1100.0 } else { TALL }
+    let sh = ui.Window.open(wide, tall, "Stoker", if m.light { .Light } else { .Dark }, .Headless {})
+    if !sh.is_open() { return 2u8 }
+    let w = ui.Scene.open<Msg>(4000, wide, tall)
+    w.prefer(.Instant)
+    let at: u64 = 500_000_000
+    w.input(mut m, .Tick { now_ns: at })
+    let first = w.step_host(m, mut sh)
+    let _ = sh.present_offscreen(mut w, first, false)
+    for a in args {
+        if !a.starts_with("click=") { continue }
+        let xy = a.replace("click=", "").split(",")
+        let x = (std.num.parse_u64(xy[0]) ?? 0).to_f32()
+        let y = (std.num.parse_u64(xy[1]) ?? 0).to_f32()
+        w.input(mut m, .Move { x, y })
+        w.input(mut m, .Down { x, y })
+        w.input(mut m, .Up { x, y })
+        w.input(mut m, .Move { x: 1.0, y: 1.0 })
+        at += 400_000_000
+        w.input(mut m, .Tick { now_ns: at })
+        let next = w.step_host(m, mut sh)
+        let _ = sh.present_offscreen(mut w, next, false)
+    }
+    at += 400_000_000
+    w.input(mut m, .Tick { now_ns: at })
+    let last = w.step_host(m, mut sh)
+    let _ = sh.present_offscreen(mut w, last, false)
+    let ok = sh.screenshot(args[0])
+    sh.close()
+    if ok { 0u8 } else { 3u8 }
+}
+
+const SAMPLE_NOW: i64 = 1_800_000_000
+const SHOP: str = "acme/storefront"
+const DEPOT: str = "acme/warehouse"
+
+fn sample_job(id: u64, name: str, repo: str, branch: str, outcome: core.Outcome, ago: i64, took: i64) -> core.Job {
+    core.Job { id, repo: repo.clone(), name: name.clone(), workflow: "CI", branch: branch.clone(), url: "https://github.com", outcome, since: SAMPLE_NOW - ago, took, memory_gb: 4 }
+}
+
+fn sample_load(looks: u64, seed: u64) -> Vec<core.Load> {
+    let load: Vec<core.Load> = []
+    let cpu: u64 = 8
+    for i in 0..looks {
+        let want: u64 = if i < 3 { 12 } else if (i + seed) % 23 < 6 { 38 } else { 88 }
+        cpu = (cpu * 2 + want + (i * 7 + seed * 5) % 13) / 3
+        load.push(core.Load { at: SAMPLE_NOW - ((looks - i) * 4).to_i64(), cpu: std.num.min(cpu, 100), memory_mb: 620 + std.num.min(i, 14) * 118 + (i * 37 + seed) % 90 })
+    }
+    load
+}
+
+fn sample_steps(failed: bool, running: bool) -> Vec<core.Step> {
+    let names: [(str, i64); 7] = [("Set up job", 1), ("Check out the code", 3), ("Set up Bun", 2), ("Install dependencies", 11), ("Run the checks", 24), ("Upload results", 2), ("Complete job", 0)]
+    let steps: Vec<core.Step> = []
+    for i in 0..names.len() {
+        let (name, took) = names[i]
+        let outcome: core.Outcome = if i == 4 && failed { .Failed } else if i == 4 && running { .Running } else if i > 4 && running { .Waiting } else if i == 5 && failed { .Cancelled } else { .Passed }
+        steps.push(core.Step { name: name.clone(), outcome, since: SAMPLE_NOW - 57, took })
+    }
+    steps
+}
+
+fn sample(args: Vec<str>) -> Model {
+    let at = SAMPLE_NOW
+    let m = Model { now: at, light: args.contains("light") }
+    m.st.beat = at
+    m.st.token = !args.contains("connect")
+    m.st.token_ends = at + 81 * 86400
+    m.st.downloads_mb = 1240
+    m.st.reachable = [SHOP, DEPOT, "acme/marketing-site", "acme/design-tokens", "acme/mobile", "acme/docs", "acme/infrastructure", "acme/billing", "acme/search", "acme/playground"]
+    m.st.workflows = [core.Workflow { repo: SHOP, name: "CI", path: ".github/workflows/ci.yml" }, core.Workflow { repo: SHOP, name: "Nightly browser tests", path: ".github/workflows/nightly.yml" }]
+    let build: core.Build = if args.contains("broken") { .Failed } else if args.contains("building") || args.contains("prepare") { .Building } else { .Ready }
+    m.st.images = [
+        core.Image { repo: SHOP, build, stage: .Install, stage_at: at - 38, began: at - 71, version: "2.330.0", at: at - 7400, size_mb: 5180 }
+        core.Image { repo: DEPOT, build: if args.contains("repo") { .Building } else { .Ready }, stage: .Install, stage_at: at - 38, version: "2.330.0", at: at - 93000, size_mb: 3890 }
+    ]
+    if args.contains("connect") || args.contains("choose") { m.page = .Setup(""); return m }
+    m.cfg.repos = [core.Repo { name: SHOP }]
+    if args.contains("prepare") || args.contains("send") { m.page = .Setup(SHOP); return m }
+    m.cfg.repos.push(core.Repo { name: DEPOT })
+    m.st.recent = [
+        core.Job { steps: sample_steps(true, false), load: sample_load(11, 4), ..sample_job(3, "check", SHOP, "faster-client-list", .Failed, 160, 43) }
+        sample_job(1, "test", SHOP, "main", .Passed, 300, 107)
+        sample_job(2, "components", SHOP, "main", .Passed, 300, 88)
+        sample_job(4, "test", DEPOT, "faster-client-list", .Cancelled, 500, 51)
+        sample_job(5, "check", DEPOT, "main", .Passed, 4700, 41)
+        sample_job(6, "components", SHOP, "main", .Passed, 9800, 90)
+        sample_job(10, "publish", SHOP, "main", .Passed, 90800, 212)
+    ]
+    if args.contains("jobs") { m.page = .Jobs }
+    if args.contains("job") { m.page = .Job(7); m.log = ["$ bun run check", "format    ok in 0.9s", "lint      ok in 2.1s", "typecheck ok in 0.7s", "Building apps/web for production", "transforming 2140 modules"] }
+    if args.contains("failed") { m.page = .Job(3); m.log = ["$ bun run check", "format    ok in 0.9s", "lint      failed in 2.1s", "", "apps/web/src/routes/clients.tsx:41:7", "error: 'sorted' is assigned a value but never used", "", "1 problem", "error: script \"check\" exited with code 1"] }
+    if args.contains("repo") || args.contains("building") || args.contains("broken") { m.page = .Repo(SHOP); m.script = "apt-get install -y chromium" }
+    if args.contains("broken") { m.log = ["Reading package lists...", "Building dependency tree...", "E: Unable to locate package chromium-browser", "The script stopped with exit code 100."] }
+    if args.contains("settings") { m.page = .Settings }
+    if args.contains("paused") { m.cfg.paused = true }
+    if args.contains("hold") { m.st.hold = "On battery" }
+    if args.contains("quiet") {
+        m.st.runners = [core.Runner { name: "run-1", repo: SHOP, github: 1, phase: .Ready, since: at - 20 }]
+        return m
+    }
+    m.st.runners = [
+        core.Runner { name: "run-1", repo: SHOP, slot: 0, github: 1, phase: .Busy, since: at - 74, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(34, 1), ..sample_job(7, "test", SHOP, "keep-names-on-screen", .Running, 74, 0) }) }
+        core.Runner { name: "run-2", repo: DEPOT, slot: 1, github: 2, phase: .Busy, since: at - 31, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(14, 9), ..sample_job(8, "components", DEPOT, "keep-names-on-screen", .Running, 31, 0) }) }
+        core.Runner { name: "run-3", repo: SHOP, slot: 2, phase: .Starting, since: at - 2 }
+    ]
+    m.st.waiting = [sample_job(9, "check", SHOP, "float-the-offer-above-the-account", .Waiting, 12, 0)]
+    m
+}

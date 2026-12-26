@@ -1,0 +1,23 @@
+/// The part of a job's log that is worth showing.
+namespace core
+
+/// Up to `most` lines: those before the last error if there is one, or else the end. Marks meant for GitHub's own page are left out.
+pub fn log_part(lines: Vec<str>, most: u64) -> Vec<str> {
+    let end = lines.len()
+    for i in 0..lines.len() { if lines[i].starts_with(ERROR) { end = i + 1 } }
+    let kept: Vec<str> = []
+    for i in 0..end {
+        let l = lines[i]
+        if l.starts_with("##[endgroup]") { continue }
+        kept.push(if l.starts_with("##[") && l.contains("]") { after(l, "]") } else { l.clone() })
+    }
+    let from = kept.len() - std.num.min(kept.len(), most)
+    [kept[i].clone() for i in from..kept.len()]
+}
+
+const ERROR: str = "##[error]"
+
+fn after(l: str, mark: str) -> str {
+    let parts = l.split(mark)
+    l[parts[0].len() + mark.len()..].clone()
+}

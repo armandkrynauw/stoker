@@ -1,0 +1,38 @@
+/// What clicks do, without a window.
+namespace stoker
+
+fn click(mut m: Model, msg: Msg) { on(mut m, msg.clone(), mut ui.Cmds.new<Msg>()) }
+
+test "a destructive choice needs a second click on the same thing" {
+    let m = Model { cfg: core.Config { repos: [core.Repo { name: "a/b" }, core.Repo { name: "a/c" }] } }
+    click(mut m, .Remove("a/b"))
+    assert m.cfg.repos.len() == 2 && m.todo.is_empty()
+    click(mut m, .Remove("a/c"))
+    assert m.cfg.repos.len() == 2
+    click(mut m, .Pause)
+    click(mut m, .Remove("a/c"))
+    assert m.cfg.repos.len() == 2
+    click(mut m, .Remove("a/c"))
+    assert m.cfg.repos == [core.Repo { name: "a/b" }]
+}
+
+test "limits stay within what a Mac can hold, and one repository's do not change another's" (_seed: u64, turns: [u8; 48]) {
+    let m = Model { cfg: core.Config { repos: [core.Repo { name: "a/b" }, core.Repo { name: "a/c" }] } }
+    let all: Vec<Limit> = [.Ready, .Max, .Cpus, .Memory]
+    for t in turns {
+        let what = all[(t % 4u8).to_u64()]
+        click(mut m, .Turn { what, repo: "a/b", up: t >= 100u8 })
+        for l in all {
+            let (low, high) = l.bounds()
+            assert l.read(m.cfg, "a/b") >= low && l.read(m.cfg, "a/b") <= high
+        }
+    }
+    assert m.cfg.repos[1] == core.Repo { name: "a/c" }
+}
+
+test "choosing a repository leads on to its setup" {
+    let m = Model { st: core.State { token: true } }
+    assert m.home() == .Setup("")
+    click(mut m, .Add("a/b"))
+    assert m.page == .Setup("a/b") && m.cfg.has("a/b") && m.home() == .Runners
+}

@@ -1,0 +1,25 @@
+/// What a runner used over time, as a filled shape.
+namespace stoker
+
+/// Draws up to `cap` of `values` from left to right. A short history fills only part of the width while a job is young.
+fn area(mut v: ui.View<Msg>, key: str, w: f32, h: f32, values: Vec<u64>, cap: u64, ink: ui.Color) {
+    let points: Vec<f32> = [std.num.min(1.0, n.to_f32() / std.num.max(1, cap).to_f32()) for n in values]
+    let across = std.num.max(points.len(), 2) - 1
+    let fill = ink.with_alpha(0.13)
+    v.canvas_static(key, ui.Size { w, h }) { mut c =>
+        if points.len() < 2 { return }
+        let stroke = ui.canvas.StrokeStyle { width: 1.5, ink }
+        for i in 0..points.len() - 1 {
+            let x0 = i.to_f32() / across.to_f32() * w
+            let x1 = (i + 1).to_f32() / across.to_f32() * w
+            let a = ui.canvas.Pt { x: x0, y: top(points[i], h) }
+            let b = ui.canvas.Pt { x: x1, y: top(points[i + 1], h) }
+            let (c0, c1) = (ui.canvas.Pt { x: x0, y: h }, ui.canvas.Pt { x: x1, y: h })
+            c.tri_solid(a, b, c0, fill, 0u32)
+            c.tri_solid(b, c1, c0, fill, 0u32)
+            c.line(a, b, stroke)
+        }
+    }
+}
+
+fn top(share: f32, h: f32) -> f32 { h - 1.0 - share * (h - 3.0) }

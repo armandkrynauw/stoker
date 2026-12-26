@@ -1,0 +1,85 @@
+/// One repository: the image its runners start from, what each runner gets, and its jobs.
+namespace stoker
+
+fn repo_page(m: Model, name: str, p: Pal, mut v: ui.View<Msg>) {
+    frame(mut v, "repo", core.short(name), .None, p, { mut v => press(mut v, "open", "Open on GitHub", p, .Visit("https://github.com/$name")) }) { mut v =>
+        let jobs = [j.clone() for j in m.jobs() if j.repo == name]
+        image_card(m, name, "Runner image", p, mut v)
+        section(mut v, "size", "Each runner", p) { mut v =>
+            setting(mut v, "cpus", "CPUs", "", p) { mut v => stepper(m, .Cpus, name, "", "CPUs", p, mut v) }
+            rule(mut v, "a", p)
+            setting(mut v, "memory", "Memory", "", p) { mut v => stepper(m, .Memory, name, " GB", "Memory", p, mut v) }
+            rule(mut v, "b", p)
+            setting(mut v, "ready", "Kept ready", "Started before a job needs them, so that it begins at once.", p) { mut v => stepper(m, .Ready, name, "", "Kept ready", p, mut v) }
+        }
+        if jobs.is_empty() { send_card(m, name, "Send it a job", p, mut v) }
+        else {
+            v.col("recent", ui.Box { gap: 10.0 }) { mut v =>
+                say(mut v, "h", "Jobs", 13.0, SEMI, p.text)
+                job_list(m, first(jobs, 8), name, p, mut v)
+            }
+        }
+        v.row("end", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            press_in(mut v, "remove", if m.sure == name { "Remove it now?" } else { "Remove repository" }, p.red, p, .Remove(name.clone()))
+            if m.sure == name { say(mut v, "what", "Its image is deleted. The setup script stays.", 12.5, REG, p.soft) }
+        }
+    }
+}
+
+const STAGES: [(core.Stage, str); 4] = [(.Download, "Download Ubuntu and the runner"), (.Install, "Install Docker and build tools"), (.Script, "Run the setup script"), (.Finish, "Make it ready to copy")]
+
+/// How the image stands, and the script that adds to it.
+fn image_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
+    let i = m.st.image(repo)
+    section(mut v, "image", title, p) { mut v =>
+        match i.build {
+            .Ready => setting(mut v, "state", "Ready", "Prepared ${core.ago(m.now - i.at)} with runner ${i.version}. Takes ${core.size(i.size_mb)}.", p) { mut v => press(mut v, "again", "Prepare again", p, .Rebuild(repo.clone())) }
+            .Missing => setting(mut v, "state", "Not prepared yet", "This starts by itself.", p) { mut v => v.spacer("none", .Fixed(0.0), .Fixed(0.0)) }
+            .Failed => {
+                v.row("state", ui.Box { h: .Hug, min_h: 54.0, gap: 16.0, align: .Center, pad: ui.Insets.xy(16.0, 9.0) }) { mut v =>
+                    line(mut v, "name", "Failed while preparing", 13.0, MED, p.red)
+                    press(mut v, "again", "Try again", p, .Rebuild(repo.clone()))
+                }
+                if !m.log.is_empty() { rule(mut v, "r", p); code(mut v, m.log, p) }
+            }
+            .Building => stages(m, i, p, mut v)
+        }
+        rule(mut v, "s", p)
+        let about = if m.script.is_empty() { "Installs what jobs need beyond Docker, Git and build tools." } else { "Runs as root while the image is prepared. Saving it prepares the image again." }
+        setting(mut v, "script", "Setup script", about, p) { mut v => press(mut v, "edit", if m.script.is_empty() { "Write script" } else { "Edit script" }, p, .EditScript(repo.clone())) }
+    }
+}
+
+fn stages(m: Model, i: core.Image, p: Pal, mut v: ui.View<Msg>) {
+    v.col("stages", ui.Box { h: .Hug, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+        let before = true
+        for (stage, words) in STAGES {
+            let here = stage == i.stage
+            if here { before = false }
+            let outcome: core.Outcome = if here { .Running } else if before { .Passed } else { .Waiting }
+            v.row(words, ui.Box { h: .Fixed(30.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                outcome_glyph(mut v, outcome, p)
+                line(mut v, "n", words, 13.0, if here { MED } else { REG }, if outcome == .Waiting { p.soft } else { p.text })
+                if here { right(mut v, "t", core.span(m.now - i.stage_at), 70.0, p.soft) }
+            }
+        }
+    }
+}
+
+/// How a workflow asks for these runners.
+fn send_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
+    section(mut v, "send", title, p) { mut v =>
+        v.row("label", ui.Box { h: .Hug, min_h: 54.0, gap: 16.0, align: .Center, pad: ui.Insets.xy(16.0, 9.0) }) { mut v =>
+            v.col("words", ui.Box { h: .Hug, gap: 3.0 }) { mut v =>
+                say(mut v, "code", RUNS_ON, 13.0, ui.FACE_MONO, p.text)
+                say(mut v, "how", "Put this in each job that should run on this Mac, then push.", 12.0, REG, p.soft)
+            }
+            press(mut v, "copy", if m.copied { "Copied" } else { "Copy" }, p, .CopyLabel)
+        }
+        for w in m.st.workflows {
+            if w.repo != repo { continue }
+            rule(mut v, "r-${w.path}", p)
+            setting(mut v, w.path, w.name, w.path, p) { mut v => press(mut v, "edit", "Edit on GitHub", p, .Visit("https://github.com/$repo/edit/HEAD/${w.path}")) }
+        }
+    }
+}

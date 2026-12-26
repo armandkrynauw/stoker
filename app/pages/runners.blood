@@ -1,0 +1,88 @@
+/// The first page: every runner this Mac may have, what waits for one, and how the last jobs ended.
+namespace stoker
+
+const ACROSS: u64 = 3
+const GAP: f32 = 12.0
+const RUNNER_H: f32 = 152.0
+const CHART_H: f32 = 52.0
+
+fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    frame(mut v, "runners", "Runners", .None, p, { mut v =>
+        if !m.cfg.paused { press(mut v, "pause", "Pause", p, .Pause) }
+    }) { mut v =>
+        runner_grid(m, p, mut v)
+        if !m.st.waiting.is_empty() {
+            v.col("waiting", ui.Box { gap: 10.0 }) { mut v =>
+                say(mut v, "h", "Waiting for a runner", 13.0, SEMI, p.text)
+                job_list(m, first(m.st.waiting, 5), "", p, mut v)
+            }
+        }
+        if !m.st.recent.is_empty() {
+            v.col("recent", ui.Box { gap: 10.0 }) { mut v =>
+                say(mut v, "h", "Finished", 13.0, SEMI, p.text)
+                job_list(m, first(m.st.recent, 5), "", p, mut v)
+                if m.st.recent.len() > 5 { v.row("more", ui.Box { h: .Hug }) { mut v => press(mut v, "all", "Show all jobs", p, .Go(.Jobs)) } }
+            }
+        }
+    }
+}
+
+fn first(jobs: Vec<core.Job>, most: u64) -> Vec<core.Job> { [jobs[i].clone() for i in 0..std.num.min(most, jobs.len())] }
+
+/// One place for every runner that may exist, so the page keeps its shape while they come and go.
+fn runner_grid(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let places = std.num.max(m.cfg.max, m.st.runners.len())
+    let across = std.num.min(ACROSS, places)
+    let w = (inner(mut v) - GAP * (across - 1).to_f32()) / across.to_f32()
+    v.col("grid", ui.Box { gap: GAP }) { mut v =>
+        for row in 0..((places + across - 1) / across) {
+            v.row_ix(row, ui.Box { h: .Hug, gap: GAP }) { mut v =>
+                for i in (row * across)..std.num.min(places, (row + 1) * across) {
+                    v.col_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(RUNNER_H) }) { mut v => runner_place(m, i, w, p, mut v) }
+                }
+            }
+        }
+    }
+}
+
+fn runner_place(m: Model, place: u64, w: f32, p: Pal, mut v: ui.View<Msg>) {
+    for r in m.st.runners {
+        if r.slot != place { continue }
+        if r.job is .Some(j) { busy_runner(m, r, j, w, p, mut v) } else { idle_runner(m, r, p, mut v) }
+        return
+    }
+    v.rect("free", ui.Box { style: v.style(ui.Style { border: .Some(p.line), border_w: 1.0, radius: 12.0 }), w: .Fill, h: .Fill })
+}
+
+fn busy_runner(m: Model, r: core.Runner, j: core.Job, w: f32, p: Pal, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), radius: 12.0, clip_children: true })
+    v.col("busy", ui.Box { style: st, w: .Fill, h: .Fill }) { mut v =>
+        v.on_click(.Go(.Job(j.id)))
+        v.col("words", ui.Box { h: .Hug, gap: 1.0, pad: ui.Insets { left: 14.0, top: 12.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+            v.row("top", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                line(mut v, "name", j.name, 14.0, SEMI, p.text)
+                say(mut v, "time", core.span(m.now - r.since), 12.5, MED, p.text)
+            }
+            line(mut v, "branch", j.branch, 12.0, REG, p.soft)
+            if m.cfg.repos.len() > 1 { line(mut v, "repo", core.short(j.repo), 12.0, REG, p.soft) }
+            v.spacer("gap", .Fill, .Fixed(5.0))
+            line(mut v, "step", if r.phase == .Cancelling { "Cancelling" } else { current(j) }, 12.0, REG, p.text)
+        }
+        v.space()
+        area(mut v, "cpu", w, CHART_H, [l.cpu for l in j.load], 100, p.fire)
+    }
+}
+
+/// The step that runs now.
+fn current(j: core.Job) -> str {
+    let last = "Starting the job"
+    for s in j.steps { if s.outcome == .Running { return s.name.clone() } }
+    last
+}
+
+fn idle_runner(m: Model, r: core.Runner, p: Pal, mut v: ui.View<Msg>) {
+    v.col("idle", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) }), w: .Fill, h: .Fill, gap: 1.0 }) { mut v =>
+        line(mut v, "name", match r.phase { .Starting => "Starting", .Stopping => "Stopping", _ => "Ready" }, 14.0, SEMI, p.soft)
+        if m.cfg.repos.len() > 1 { line(mut v, "where", core.short(r.repo), 12.0, REG, p.soft) }
+    }
+}

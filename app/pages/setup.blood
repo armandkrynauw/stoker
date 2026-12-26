@@ -1,0 +1,83 @@
+/// Takes a repository from nothing to its first job. Each step opens when the one before it is done.
+namespace stoker
+
+fn setup_page(m: Model, repo: str, p: Pal, mut v: ui.View<Msg>) {
+    let image = m.st.image(repo)
+    let connected = m.st.token
+    let chosen = connected && !repo.is_empty()
+    let ready = chosen && image.build == .Ready
+    let jobs = [j.clone() for j in m.jobs() if j.repo == repo && chosen]
+    frame(mut v, "setup", if m.cfg.repos.is_empty() || m.cfg.repos.len() == 1 && chosen { "Set up Stoker" } else { "Add repository" }, .None, p, { mut v => v.space() }) { mut v =>
+        stage(mut v, 1, "Connect GitHub", connected, true, p) { mut v =>
+            if !connected {
+                say(mut v, "why", "Create a token for the repositories you want to run here, and copy it. Stoker keeps it in your Keychain.", 13.0, REG, p.soft)
+                v.row("do", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                    primary(mut v, "new", "Create token on GitHub", p, .NewToken)
+                    press(mut v, "paste", "Paste token", p, .PasteToken)
+                }
+                if !m.note.is_empty() { say(mut v, "note", m.note, 13.0, REG, p.red) }
+            }
+        }
+        stage(mut v, 2, if chosen { repo } else { "Choose a repository" }, chosen, connected, p) { mut v => if connected && !chosen { choices(m, p, mut v) } }
+        stage(mut v, 3, "Prepare its runner image", ready, chosen, p) { mut v =>
+            if chosen && !ready {
+                say(mut v, "why", "Every job starts from a fresh copy of this Linux machine. It takes a few minutes, once.", 13.0, REG, p.soft)
+                image_card(m, repo, "", p, mut v)
+            }
+        }
+        stage(mut v, 4, "Send it a job", !jobs.is_empty(), chosen, p) { mut v =>
+            if chosen {
+                if jobs.is_empty() {
+                    send_card(m, repo, "", p, mut v)
+                    say(mut v, "wait", "The first job will appear here.", 13.0, REG, p.soft)
+                } else {
+                    job_list(m, first(jobs, 3), repo, p, mut v)
+                    v.row("done", ui.Box { h: .Hug }) { mut v => primary(mut v, "go", "Go to runners", p, .Go(.Runners)) }
+                }
+            }
+        }
+    }
+}
+
+fn stage(mut v: ui.View<Msg>, n: u64, title: str, done: bool, open: bool, p: Pal, body: |mut ui.View<Msg>| -> ()) {
+    v.row(title, ui.Box { h: .Hug, gap: 14.0 }) { mut v =>
+        v.row("mark", ui.Box { style: v.style(ui.Style { bg: .Some(if open && !done { p.raised } else { p.card }), corners: .Circle }), w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
+            if done { glyph(mut v, "i", "checkmark", 10.0, p.text) } else { say(mut v, "n", "$n", 12.0, SEMI, if open { p.text } else { p.soft }) }
+        }
+        v.col("body", ui.Box { h: .Hug, gap: 12.0 }) { mut v =>
+            v.row("t", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v => line(mut v, "title", title, 14.0, SEMI, if open { p.text } else { p.soft }) }
+            body(mut v)
+        }
+    }
+}
+
+const SHOWN: u64 = 8
+
+/// The repositories the token reaches that are not here yet.
+fn choices(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let words = m.search.lower()
+    let found = [r.clone() for r in m.st.reachable if !m.cfg.has(r) && r.lower().contains(words)]
+    if m.st.reachable.len() > SHOWN {
+        let st = v.style(ui.Style { font: ui.Font.sized(13.0, REG), color: .Some(if m.search.is_empty() { p.soft } else { p.text }), caret_ink: .Some(p.text), bg: .Some(p.card), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
+        v.field("search", "Search repositories", m.search, ui.FieldSpec { h: .Fixed(36.0), style: st }) { move s => Msg.Search(move s) }
+    }
+    if found.is_empty() {
+        say(mut v, "none", if m.st.reachable.is_empty() { "Looking for repositories" } else if words.is_empty() { "Every repository that the token reaches is here already." } else { "No repository has this name." }, 13.0, REG, p.soft)
+    } else {
+        section(mut v, "list", "", p) { mut v =>
+            for i in 0..std.num.min(SHOWN, found.len()) {
+                let r = found[i].clone()
+                v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.xy(16.0, 0.0) }), h: .Fixed(40.0), align: .Center }) { mut v =>
+                    v.on_click(.Add(r.clone()))
+                    line(mut v, "n", r, 13.0, MED, p.text)
+                    glyph(mut v, "go", "plus", 11.0, p.soft)
+                }
+            }
+        }
+        if found.len() > SHOWN { say(mut v, "more", "${found.len() - SHOWN} more. Search to find them.", 12.5, REG, p.soft) }
+    }
+    v.row("reach", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        line(mut v, "q", "A repository that is missing here needs access in the token's settings.", 12.5, REG, p.soft)
+        press(mut v, "fix", "Open token settings", p, .Visit("https://github.com/settings/personal-access-tokens"))
+    }
+}

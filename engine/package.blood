@@ -1,0 +1,11 @@
+Package {
+    name: "engine"
+    deps: [
+        Dep { name: "core" }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["stoker_machine"]
+        macos: Link { c_sources: ["native/machine.m"], c_flags: ["-fobjc-arc"], frameworks: ["Foundation", "Virtualization"] }
+    }
+}

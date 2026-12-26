@@ -1,0 +1,25 @@
+/// Dracula, and its light companion Alucard.
+namespace stoker
+
+@derive(Copy)
+pub struct Pal {
+    /// The window behind the panel, the panel, a card on it, and what is pressed or picked.
+    back: ui.Color, base: ui.Color, card: ui.Color, raised: ui.Color, hover: ui.Color, line: ui.Color
+    text: ui.Color, soft: ui.Color, red: ui.Color, fire: ui.Color, accent: ui.Color, on_accent: ui.Color
+}
+
+fn rgb(n: u32) -> ui.Color { ui.Color.from_rgb(n, 1.0) }
+
+pub fn palette(light: bool) -> Pal {
+    if light {
+        Pal {
+            back: rgb(0xf3eed9u32), base: rgb(0xfffbebu32), card: rgb(0xf8f3e0u32), raised: rgb(0xebe5ceu32), hover: rgb(0xe2dcc3u32), line: rgb(0xe6e0cau32)
+            text: rgb(0x1f1f1fu32), soft: rgb(0x6c664bu32), red: rgb(0xcb3a2au32), fire: rgb(0xe08a3cu32), accent: rgb(0x644ac9u32), on_accent: rgb(0xfffbebu32)
+        }
+    } else {
+        Pal {
+            back: rgb(0x1e1f28u32), base: rgb(0x282a36u32), card: rgb(0x2f3140u32), raised: rgb(0x3a3d4eu32), hover: rgb(0x464a5eu32), line: rgb(0x3a3d4eu32)
+            text: rgb(0xf8f8f2u32), soft: rgb(0xa4acc9u32), red: rgb(0xff7979u32), fire: rgb(0xffb86cu32), accent: rgb(0xbd93f9u32), on_accent: rgb(0x282a36u32)
+        }
+    }
+}

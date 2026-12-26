@@ -1,0 +1,114 @@
+/// What the helper last saw. The helper writes it and the window reads it.
+namespace core
+
+@derive(std.Json, Eq, Copy)
+pub enum Outcome { Waiting, Running, Passed, Failed, Cancelled }
+
+@derive(std.Json, Eq)
+pub struct Step {
+    pub name: str
+    pub outcome: Outcome = .Waiting
+    pub since: i64 = 0
+    pub took: i64 = 0
+}
+
+/// One look at a runner: the share of its CPUs in use, and its memory.
+@derive(std.Json, Eq, Copy)
+pub struct Load { pub at: i64, pub cpu: u64, pub memory_mb: u64 }
+
+@derive(std.Json, Eq)
+pub struct Job {
+    pub id: u64
+    pub repo: str
+    pub name: str
+    pub workflow: str = ""
+    pub branch: str = ""
+    pub url: str = ""
+    pub outcome: Outcome = .Waiting
+    /// Seconds since 1970; when the job was queued, then when it started.
+    pub since: i64 = 0
+    pub took: i64 = 0
+    pub steps: Vec<Step> = []
+    pub load: Vec<Load> = []
+    /// The memory its runner had, or 0 before it had one.
+    pub memory_gb: u64 = 0
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum Phase { Starting, Ready, Busy, Cancelling, Stopping }
+
+@derive(std.Json, Eq)
+pub struct Runner {
+    pub name: str
+    pub repo: str
+    pub phase: Phase = .Starting
+    /// The id GitHub gave it, or 0 before it is registered.
+    pub github: u64 = 0
+    /// Its place in the window and on the network, reused after it is gone.
+    pub slot: u64 = 0
+    pub since: i64 = 0
+    pub job: Option<Job> = .None
+    pub cpus: u64 = 2
+    pub memory_gb: u64 = 4
+    pub cpu_usec: u64 = 0
+    pub sampled_ms: u64 = 0
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum Build { Missing, Building, Ready, Failed }
+
+/// What an image build does, in this order.
+@derive(std.Json, Eq, Copy)
+pub enum Stage { Download, Install, Script, Finish }
+
+/// The machine every runner of a repository is copied from.
+@derive(std.Json, Eq)
+pub struct Image {
+    pub repo: str
+    pub build: Build = .Missing
+    pub stage: Stage = .Download
+    /// When this stage began, and when the build did.
+    pub stage_at: i64 = 0
+    pub began: i64 = 0
+    pub script: u64 = 0
+    pub version: str = ""
+    pub at: i64 = 0
+    pub size_mb: u64 = 0
+}
+
+/// A workflow file of a repository.
+@derive(std.Json, Eq)
+pub struct Workflow { pub repo: str, pub name: str, pub path: str }
+
+@derive(std.Json, Eq)
+pub struct State {
+    /// When the helper last looked, so the window can tell that it stopped.
+    pub beat: i64 = 0
+    pub token: bool = false
+    /// When the token stops working, or 0 when GitHub did not say.
+    pub token_ends: i64 = 0
+    /// The repositories the token reaches.
+    pub reachable: Vec<str> = []
+    pub runners: Vec<Runner> = []
+    pub waiting: Vec<Job> = []
+    pub recent: Vec<Job> = []
+    pub images: Vec<Image> = []
+    pub workflows: Vec<Workflow> = []
+    /// What the shared downloads take on disk.
+    pub downloads_mb: u64 = 0
+    /// Why no runner may start now, or empty.
+    pub hold: str = ""
+    pub problem: str = ""
+}
+
+pub fn State.image(s: State, repo: str) -> Image {
+    for i in s.images { if i.repo == repo { return i.clone() } }
+    Image { repo: repo.clone() }
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum Verb { Stop, Rebuild, Refresh }
+
+/// One request from the window to the helper.
+@derive(std.Json, Eq)
+pub struct Order { pub verb: Verb, pub name: str = "" }

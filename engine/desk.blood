@@ -1,0 +1,40 @@
+/// What the window asks of macOS.
+namespace engine
+
+pub fn is_light() -> bool needs { std.sys.Process } { (run("/usr/bin/defaults", ["read", "-g", "AppleInterfaceStyle"]) ?? "").trim() != "Dark" }
+pub fn visit(url: str) needs { std.sys.Process } { let _ = run("/usr/bin/open", [url.clone()]) ?? "" }
+pub fn pasted() -> str needs { std.sys.Process } { (run("/usr/bin/pbpaste", []) ?? "").trim() }
+pub fn copy(text: str) needs { std.sys.Process } { let _ = run_secret("/usr/bin/pbcopy", [], text) ?? "" }
+
+const SCRIPT_START: str = "# Runs once as root on Ubuntu 24.04 when this repository's runner image is prepared.\n# Install what its jobs need beyond Docker, Git and build tools. Saving this file prepares a new image.\n\n"
+
+/// Opens a repository's setup script in the owner's text editor.
+pub fn edit_script(repo: str) needs { World } {
+    let path = setup_path(repo)
+    if !(std.sys.Fs.exists(path) ?? false) { std.sys.write_text(path, SCRIPT_START) ?? () }
+    let _ = run("/usr/bin/open", ["-t", path]) ?? ""
+}
+
+/// The last lines of a log, without the colours that programs put in for a terminal.
+pub fn log_end(name: str, most: u64) -> Vec<str> needs { World } {
+    let path = log_path(name)
+    if !(std.sys.Fs.exists(path) ?? false) { return [] }
+    let end = run("/bin/sh", ["-c", "tail -n \"$$1\" \"$$0\" | sed $$'s/\\033\\[[0-9;]*[A-Za-z]//g' | tr -d '\\r'", path, "$most"]) ?? ""
+    [l.clone() for l in end.trim_end().lines()]
+}
+
+const AGENT: str = "local.stoker.helper"
+
+/// Registers the helper with macOS, which starts it at login and again whenever it stops. Only an installed app does this.
+fn install_helper() needs { World } {
+    let me = self_path()
+    if !me.contains(".app/Contents/MacOS/") { return }
+    let path = "${std.sys.Env.var("HOME") ?? ""}/Library/LaunchAgents/$AGENT.plist"
+    let want = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>$AGENT</string>\n<key>ProgramArguments</key><array><string>$me</string><string>helper</string></array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>AbandonProcessGroup</key><true/>\n<key>ProcessType</key><string>Interactive</string>\n</dict></plist>\n"
+    let loaded = "launchctl print gui/$$(id -u)/$AGENT >/dev/null 2>&1"
+    let start = "launchctl bootstrap gui/$$(id -u) \"$$0\""
+    if (std.sys.Fs.read_text(path) ?? "") != want {
+        try { std.sys.write_text(path, want)? } catch { std.sys.IoError { .. } => return }
+        let _ = run("/bin/sh", ["-c", "$loaded && launchctl bootout gui/$$(id -u)/$AGENT && sleep 1; $start", path]) ?? ""
+    } else { let _ = run("/bin/sh", ["-c", "$loaded || $start", path]) ?? "" }
+}
