@@ -8,7 +8,7 @@ Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Every
 
 ![The Stoker window with two busy runners, one waiting job and the last results](docs/window.png)
 
-You need an Apple silicon Mac with macOS 14 or later, and nothing else. The machines run on Apple's Virtualization framework, so there is no Docker Desktop to install.
+Needs an Apple silicon Mac with macOS 14 or later.
 
 > [!WARNING]
 > Only use Stoker for private repositories. In a public one, anybody who opens a pull request can run code on your Mac's runners.
@@ -21,7 +21,7 @@ ditto -x -k /tmp/Stoker.zip /Applications
 open /Applications/Stoker.app
 ```
 
-Stoker then offers new versions by itself. To build it from source instead, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Updates show up in the app. To build from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Set up
 
@@ -39,17 +39,16 @@ runs-on: stoker
 
 Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Python and C build tools. If they need more, open the repository and choose **Write script**. The script runs once, as root, while the image is prepared.
 
-## How it treats your Mac
+## Good to know
 
-- No machine runs while no job waits. A waiting job starts its own, which takes a few seconds. To save those, raise **Kept ready** for a repository. Each ready machine takes about 0.4 GB of memory.
-- A busy machine takes at most 2 GB, unless you allow it more. A job that needs more gets slower instead of failing. The Mac gets the memory back when the job ends.
-- New jobs wait while the Mac is on battery, or low on memory or disk space.
-- The Mac stays awake while a job runs, unless you close the lid.
-- A helper runs in the background and starts at login, so you can close the window.
-- Your token stays in the Keychain. Everything else is in `~/Library/Application Support/Stoker`.
-- Machines reach the internet, but not your Mac or your local network. That firewall is inside the machine, and a job can use `sudo`, so it stops accidents and not an attacker.
+- **Memory:** none while idle, and up to 2 GB for each running job. You can change the limit.
+- **Start time:** a job waits a few seconds for its machine. Set **Kept ready** to skip the wait.
+- **Battery:** jobs wait until you plug in, unless you allow them.
+- **Sleep:** the Mac stays awake during jobs, unless you close the lid.
+- **Token:** stays in your Keychain.
+- **Network:** jobs reach the internet, but not your Mac or local network. A job with `sudo` can undo that, so only run code you trust.
 
-## Remove
+## Uninstall
 
 Choose **Remove** beside the token in Settings, then run:
 
