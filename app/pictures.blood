@@ -61,7 +61,7 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
 const SAMPLE_NOW: i64 = 1_800_000_000
 const SHOP: str = "acme/storefront"
 const DEPOT: str = "acme/warehouse"
-const PROBLEMS: [(str, str); 3] = [("refused", "GitHub refused the token. Replace it in Settings."), ("denied", "The token has no access to /repos/acme/storefront/actions/runs?status=queued&per_page=30"), ("offline", "curl: (6) Could not resolve host: api.github.com")]
+const PROBLEMS: [(str, str); 3] = [("refused", "GitHub refused the token. Replace it in Settings."), ("denied", "Could not read acme/storefront. The token has no access, or lacks a permission."), ("offline", "curl: (6) Could not resolve host: api.github.com")]
 
 fn sample_job(id: u64, name: str, repo: str, branch: str, outcome: core.Outcome, ago: i64, took: i64) -> core.Job {
     core.Job { id, repo: repo.clone(), name: name.clone(), workflow: "CI", branch: branch.clone(), url: "https://github.com", outcome, since: SAMPLE_NOW - ago, took, memory_gb: 4 }

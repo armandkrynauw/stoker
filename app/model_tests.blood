@@ -80,7 +80,7 @@ test "a repository's page waits for its own jobs instead of saying that it has n
 }
 
 test "a refused address is never shown, only the repository it belongs to" {
-    let m = Model { st: core.State { problem: "The token has no access to /repos/a/shop/actions/runs?status=queued&per_page=30" } }
+    let m = Model { st: core.State { problem: "Could not read a/shop. The token has no access, or lacks a permission." } }
     let said = m.trouble() ?? Trouble { title: "", text: "/" }
     assert said.title == "No access to shop" && !said.text.contains("/")
 }
