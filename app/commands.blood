@@ -39,7 +39,7 @@ pub fn Model.commands(m: Model) -> Vec<Command> {
     found
 }
 
-const LOOKS: [(core.Look, str); 3] = [(.System, "Follow the Mac"), (.Light, "Light"), (.Dark, "Dark")]
+const LOOKS: [(core.Look, str); 3] = [(.System, "System"), (.Light, "Light"), (.Dark, "Dark")]
 
 /// Whether every word of `words` is somewhere in `text`.
 fn fits(text: str, words: str) -> bool {
