@@ -1,9 +1,9 @@
 #!/bin/bash
-# Builds .build/Stoker.app at the version in VERSION and signs it.
+# Builds .build/Stoker.app at the version in STOKER_VERSION, or that of the last release, and signs it.
 # SIGN_WITH picks a certificate. Without it the first one in the keychain signs, or none.
 set -euo pipefail
 cd "$(dirname "$0")/.."; export PATH="$HOME/.blood/bin:$PATH"
-version="$(tr -d '[:space:]' < VERSION)"
+version="${STOKER_VERSION:-$(git tag --list 'v*' --sort=-v:refname | sed -n '1s/^v//p')}"; version="${version:-0.1.0}"
 app=.build/Stoker.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

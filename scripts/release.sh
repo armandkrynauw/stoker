@@ -16,12 +16,9 @@ case "$bump" in
   patch) next="$major.$minor.$((patch + 1))" ;;
   *) echo "Say which part of the version to raise: patch, minor or major." >&2; exit 1 ;;
 esac
-echo "$next" > VERSION
-trap 'git checkout -q VERSION' EXIT
+export STOKER_VERSION="$next"
 ./scripts/check.sh
 ./scripts/package.sh
-trap - EXIT
-if ! git diff --quiet; then git commit -qam "release $next"; git push -q origin main; fi
 # A draft first, so that no copy of Stoker finds a release without its files.
 gh release create "v$next" --draft --target "$(git rev-parse HEAD)" --title "Stoker $next" --generate-notes .build/release/Stoker.zip .build/release/SHA256SUMS
 gh release edit "v$next" --draft=false --latest

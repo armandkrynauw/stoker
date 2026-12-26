@@ -30,6 +30,6 @@ CI runs on GitHub's own Macs. Never move it to a Stoker runner: this repository 
 
 ## Release
 
-Run the **Release** workflow and pick `patch`, `minor` or `major`, or run `./scripts/release.sh minor` on a Mac where `gh` is signed in. Both check `main`, build and sign the app, commit the new version and publish it. Every copy of Stoker offers it within an hour.
+Run the **Release** workflow and pick `patch`, `minor` or `major`, or run `./scripts/release.sh minor` on a Mac where `gh` is signed in. Both check `main`, build and sign the app, and publish it. The version lives only in the release's tag, so nothing is pushed to `main`. Every copy of Stoker offers it within an hour.
 
 The workflow needs two secrets: `SIGNING_CERTIFICATE`, the certificate and its key exported from Keychain Access as a `.p12` file and encoded with `base64 -i`, and `SIGNING_PASSWORD`, the password of that file. Always sign with a certificate of the same Apple team, because Stoker refuses an update from any other.
