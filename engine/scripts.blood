@@ -69,11 +69,25 @@ runcmd:
 const PROVISION: str = r#"
 set -euo pipefail
 date -s "@$1" > /dev/null
-export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+export DEBIAN_FRONTEND=noninteractive
 cloud-init status --wait > /dev/null || true
 systemctl disable --now snapd.service snapd.socket snapd.seeded.service pollinate.service packagekit.service unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer ssh.service ssh.socket 2> /dev/null || true
+# It restarts the services that a job started, whenever the job installs a package.
+apt-get purge -y needrestart
+cat > /etc/apt/apt.conf.d/90stoker <<'S'
+APT::Get::Assume-Yes "true";
+Acquire::Retries "3";
+Acquire::GzipIndexes "true";
+Acquire::Languages "none";
+S
+curl -fsSL --retry 3 -o /etc/apt/keyrings/github-cli.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg
+echo "deb [signed-by=/etc/apt/keyrings/github-cli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
 apt-get update
-apt-get install -y docker.io docker-compose-v2 docker-buildx git curl wget jq unzip zip xz-utils zstd rsync build-essential python3 nftables
+apt-get install -y docker.io docker-compose-v2 docker-buildx git git-lfs gh curl wget jq unzip zip 7zip xz-utils zstd rsync tree sqlite3 postgresql-client nftables \
+  build-essential cmake ninja-build pkg-config autoconf automake libtool python3-dev python3-pip python3-venv python-is-python3 pipx \
+  libffi-dev libpq-dev libreadline-dev libsqlite3-dev libssl-dev libyaml-dev zlib1g-dev
+printf '[global]\nbreak-system-packages = true\n' > /etc/pip.conf
+printf 'fs.inotify.max_user_watches = 655360\nfs.inotify.max_user_instances = 1280\n' > /etc/sysctl.d/90-stoker.conf
 # Docker starts when something first uses it. The rest are for hardware and logins that no machine here has.
 systemctl disable --now docker.service containerd.service multipathd.service multipathd.socket ModemManager.service udisks2.service snapd.apparmor.service apport.service e2scrub_reap.service ubuntu-fan.service lvm2-monitor.service rsyslog.service keyboard-setup.service 2> /dev/null || true
 systemctl mask getty@tty1.service serial-getty@hvc0.service
@@ -90,6 +104,9 @@ tar xzf runner.tgz && rm runner.tgz
 # It tries the names of packages that newer versions of Ubuntu have, one by one.
 ./bin/installdependencies.sh 2> >(grep -v "Unable to locate package libicu" >&2)
 chown -R runner /opt/runner
+# Ruby and other tools are built for this one path. The runner brings its own Node, which jobs may use too.
+ln -s /opt/runner/_work/_tool /opt/hostedtoolcache
+ln -s "$(ls -d /opt/runner/externals/node*[0-9] | sort -V | tail -1)" /opt/node
 cat > /opt/runner/one-job <<'S'
 #!/bin/bash
 export ACTIONS_RUNNER_INPUT_JITCONFIG="$(cat /run/stoker/jit)"
@@ -102,7 +119,9 @@ cat > /etc/systemd/system/stoker-runner.service <<'S'
 User=runner
 WorkingDirectory=/opt/runner
 ExecStart=/opt/runner/one-job
-Environment=LANG=C.UTF-8 RUNNER_MANUALLY_TRAP_SIG=1
+Environment=LANG=C.UTF-8 RUNNER_MANUALLY_TRAP_SIG=1 ImageOS=ubuntu24 RUNNER_TOOL_CACHE=/opt/hostedtoolcache AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache
+Environment=PATH=/home/runner/.local/bin:/home/runner/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/opt/node/bin
+LimitNOFILE=65536
 KillMode=mixed
 KillSignal=SIGINT
 TimeoutStopSec=60
@@ -142,7 +161,7 @@ network:
 S
 chmod 600 /etc/netplan/50-stoker.yaml
 apt-get clean
-rm -rf /var/lib/apt/lists/* /tmp/*
+rm -rf /tmp/*
 : > /etc/machine-id
 fstrim / || true
 sync
