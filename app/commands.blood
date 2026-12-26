@@ -18,6 +18,7 @@ pub fn Model.commands(m: Model) -> Vec<Command> {
         all.push(Command { icon: "list.bullet", name: "Jobs", msg: .Go(.Jobs) })
         all.push(Command { icon: "chart.bar", name: "Statistics", msg: .Go(.Statistics) })
         all.push(Command { icon: if m.cfg.paused { "play" } else { "pause" }, name: if m.cfg.paused { "Resume" } else { "Pause" }, about: if m.cfg.paused { "Take new jobs" } else { "Take no new jobs" }, msg: .Pause })
+        for r in m.st.runners { if r.phase == .Busy { if r.job is .Some(j) { all.push(Command { icon: "terminal", name: "Open terminal", about: j.name.clone(), msg: .Terminal(r.name.clone()) }) } } }
         for r in m.cfg.repos { all.push(Command { icon: "shippingbox", name: core.short(r.name), about: "Repository", msg: .Go(.Repo(r.name.clone())) }) }
         for r in m.cfg.repos {
             all.push(Command { icon: "arrow.up.right", name: "Open on GitHub", about: core.short(r.name), msg: .Visit("https://github.com/${r.name}") })

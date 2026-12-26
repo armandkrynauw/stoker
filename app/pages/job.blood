@@ -9,7 +9,11 @@ fn job_page(m: Model, id: u64, p: Pal, mut v: ui.View<Msg>) {
     frame(mut v, "job", j.name, .Some(.Jobs), p, { mut v =>
         if !j.url.is_empty() { press(mut v, "open", "Open on GitHub", p, .Visit(j.url.clone())) }
         for r in m.st.runners {
-            if r.job is .Some(had) { if had.id == id && r.phase == .Busy { press_in(mut v, "cancel", if m.sure == r.name { "Cancel it now?" } else { "Cancel job" }, p.red, p, .Stop(r.name.clone())) } }
+            if r.phase != .Busy { continue }
+            if r.job is .Some(had) { if had.id == id {
+                press(mut v, "terminal", "Open terminal", p, .Terminal(r.name.clone()))
+                press_in(mut v, "cancel", if m.sure == r.name { "Cancel it now?" } else { "Cancel job" }, p.red, p, .Stop(r.name.clone()))
+            } }
         }
     }) { mut v =>
         facts(m, j, p, mut v)
