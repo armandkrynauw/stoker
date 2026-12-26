@@ -1,7 +1,6 @@
 /// Installs newer versions of Stoker from its releases on GitHub.
 namespace engine
 
-const SOURCE: str = "armandkrynauw/stoker"
 const PACKAGE: str = "Stoker.zip"
 const LOOK_SECONDS: i64 = 3600
 
@@ -12,36 +11,37 @@ fn app_folder() -> str needs { std.os.Libc } {
     if me.ends_with(".app$inside") { me[0..me.len() - inside.len()].clone() } else { "" }
 }
 
-fn version_of(app: str) -> str needs { std.sys.Process } { (run("/usr/bin/plutil", ["-extract", "CFBundleShortVersionString", "raw", "-o", "-", "$app/Contents/Info.plist"]) ?? "").trim() }
+fn version_of(app: str) -> str needs { std.sys.Process } { written_in(app, "CFBundleShortVersionString") }
+
+fn written_in(app: str, key: str) -> str needs { std.sys.Process } { (run("/usr/bin/plutil", ["-extract", key.clone(), "raw", "-o", "-", "$app/Contents/Info.plist"]) ?? "").trim() }
 
 /// Looks for a newer release, and has it downloaded and checked before it is offered.
-fn look_for_update(had: core.Update, token: str) -> core.Update needs { World } {
+fn look_for_update(had: core.Update) -> core.Update needs { World } {
     let app = app_folder()
     try {
-        let r = newest_release(token)?
+        let r = try { newest_release(api(), written_in(app, "StokerReleases"))? } catch { Trouble { .. } => fail trouble("Could not look for a newer version. Stoker tries again in an hour.") }
         let version = r.tag_name.replace("v", "")
         if !core.is_newer(version, version_of(app)) { return core.Update { at: now() } }
         if had.offer == .Ready && had.version == version { return core.Update { at: now(), ..had.clone() } }
-        fetch_update(r, app, version, token)?
+        fetch_update(r, app, version)?
         core.Update { offer: .Ready, version, url: owned(r.html_url), at: now() }
     } catch { Trouble { said } => core.Update { offer: .Failed, why: said.clone(), at: now() } }
 }
 
-fn newest_release(token: str) -> GhRelease needs { World } fails { Trouble } {
-    let said = try { github("GET", "/repos/$SOURCE/releases/latest", "", token)? } catch { Trouble { said } => fail trouble(if said.contains("no access") { "The token cannot read Stoker's releases." } else { said.clone() }) }
-    understand<GhRelease>(said)?
+/// The newest release of a public repository. It needs no token.
+fn newest_release(from: str, repo: str) -> GhRelease needs { World } fails { Trouble } {
+    understand<GhRelease>(run("/usr/bin/curl", ["-fsSL", "-m", "15", "$from/repos/$repo/releases/latest"])?)?
 }
 
 fn staged() -> str needs { std.sys.Env } { "${home()}/update/Stoker.app" }
 
-fn fetch_update(r: GhRelease, app: str, version: str, token: str) needs { World } fails { Trouble } {
+fn fetch_update(r: GhRelease, app: str, version: str) needs { World } fails { Trouble } {
     let dir = "${home()}/update"
     std.sys.Fs.remove_tree(dir) ?? ()
     std.sys.Fs.make_dir_all(dir) ?? ()
     for a in r.assets {
         if a.name != PACKAGE { continue }
-        let args: Vec<str> = ["-fsSL", "-m", "120", "--config", "-", "-H", "Accept: application/octet-stream", "-o", "$dir/$PACKAGE", a.url.clone()]
-        let _ = run_secret("/usr/bin/curl", args, "header = \"Authorization: Bearer $token\"\n", 130)?
+        let _ = run("/usr/bin/curl", ["-fsSL", "-m", "120", "-H", "Accept: application/octet-stream", "-o", "$dir/$PACKAGE", a.url.clone()], 130)?
         let sum = run("/usr/bin/shasum", ["-a", "256", "$dir/$PACKAGE"])?
         let want = (a.digest ?? "").replace("sha256:", "")
         if want.len() != 64 || !sum.starts_with(want) { fail trouble("Version $version did not arrive whole.") }

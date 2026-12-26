@@ -179,7 +179,7 @@ fn unregister(repo: str, id: u64, token: str) needs { World } fails { Trouble } 
 
 /// The newest runner and the SHA-256 GitHub published for it.
 fn newest_runner() -> (str, str) needs { World } fails { Trouble } {
-    let r = understand<GhRelease>(run("/usr/bin/curl", ["-fsSL", "-m", "15", "https://api.github.com/repos/actions/runner/releases/latest"])?)?
+    let r = newest_release("https://api.github.com", "actions/runner")?
     let version = r.tag_name.replace("v", "")
     for a in r.assets {
         if a.name == "actions-runner-linux-arm64-$version.tar.gz" { return (version, (a.digest ?? "").replace("sha256:", "")) }
