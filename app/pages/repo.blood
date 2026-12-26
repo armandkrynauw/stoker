@@ -10,7 +10,7 @@ fn repo_page(m: Model, name: str, p: Pal, mut v: ui.View<Msg>) {
             rule(mut v, "a", p)
             setting(mut v, "memory", "Memory", "", p) { mut v => stepper(m, .Memory, name, " GB", "Memory", p, mut v) }
             rule(mut v, "b", p)
-            setting(mut v, "ready", "Kept ready", "Started before a job needs them, so that it begins at once.", p) { mut v => stepper(m, .Ready, name, "", "Kept ready", p, mut v) }
+            setting(mut v, "ready", "Kept ready", "Jobs then start a few seconds sooner. Each one takes about 0.4 GB of memory while it waits.", p) { mut v => stepper(m, .Ready, name, "", "Kept ready", p, mut v) }
         }
         if jobs.is_empty() { send_card(m, name, "Send it a job", p, mut v) }
         else {

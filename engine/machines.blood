@@ -21,7 +21,8 @@ fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, Virtua
     let place = std.num.parse_u64(args[1]) ?? 0
     let id = "${std.sys.Clock.wall().ns}"
     while id.len() < 32 { id = "0$id" }
-    let boot = "console=hvc0 root=/dev/vda rw quiet systemd.hostname=${args[0]} systemd.machine_id=$id${if first { " ds=nocloud" } else { "" }}"
+    // The middle ones keep the kernel from filling memory that nothing uses, because the Mac never gets a touched page back.
+    let boot = "console=hvc0 root=/dev/vda rw quiet zswap.enabled=1 init_on_alloc=0 swiotlb=noforce cma=0 systemd.hostname=${args[0]} systemd.machine_id=$id${if first { " ds=nocloud" } else { "" }}"
     // An address of its own for each place, used again and again, because macOS remembers 250 addresses for a day.
     let mac = "52:5e:70:${two_hex(mark(home()) % 256)}:00:${two_hex(place % 256)}"
     let cpus = std.num.parse_u64(args[2]) ?? 2
@@ -53,14 +54,24 @@ fn alive(name: str) -> bool needs { World } {
 
 /// Copies a disk without using space until something is written, and starts a machine from it.
 fn start_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, first: bool) needs { World } fails { Trouble } {
+    launch_machine(name, from, place, cpus, memory_gb, first)?
+    await_machine(name)?
+}
+
+/// Starts it without waiting, so that several machines can start side by side.
+fn launch_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, first: bool) needs { World } fails { Trouble } {
     delete_machine(name)
     let dir = machine_dir(name)
     let _ = run("/bin/mkdir", ["-p", dir.clone()])?
-    let _ = run("/bin/cp", ["-c", "$from/disk", "$from/kernel", "$from/initrd", dir.clone()])?
+    let _ = run("/bin/cp", ["-c", "$from/disk", "$from/kernel", dir.clone()])?
     if first { let _ = run("/bin/cp", ["-c", "$from/seed.iso", dir.clone()])? }
     let _ = run("/bin/sh", ["-c", "nohup \"$$@\" > \"$$0/host.log\" 2>&1 &", dir.clone(), self_path(), "machine", name.clone(), "$place", "$cpus", "$memory_gb", if first { "first" } else { "again" }])?
-    for _ in 0..300 {
-        std.sys.Clock.sleep(std.time.millis(200))
+}
+
+fn await_machine(name: str) needs { World } fails { Trouble } {
+    let dir = machine_dir(name)
+    for _ in 0..600 {
+        std.sys.Clock.sleep(std.time.millis(100))
         try { let _ = inside(name, "true", [], "", 5)?; return } catch { Trouble { .. } => () }
     }
     let why = last_line(std.sys.Fs.read_text("$dir/host.log") ?? "")

@@ -3,7 +3,14 @@ namespace core
 fn runner(name: str, repo: str, phase: Phase, since: i64 = 0) -> Runner { Runner { name: name.clone(), repo: repo.clone(), phase, since } }
 fn job(id: u64, repo: str) -> Job { Job { id, repo: repo.clone(), name: "test" } }
 fn kept(a: u64, b: u64) -> Vec<Repo> { [Repo { name: "a/a", ready: a }, Repo { name: "b/b", ready: b }] }
-fn config() -> Config { Config { repos: [Repo { name: "a/a" }, Repo { name: "b/b" }] } }
+fn config() -> Config { Config { repos: kept(1, 1) } }
+
+test "no machine runs while no job waits" {
+    let c = Config { repos: kept(0, 0) }
+    assert plan(c, [], [], true, 0).is_empty()
+    assert plan(c, [], [job(1, "b/b")], true, 0) == [Move.Start { repo: "b/b" }]
+    assert plan(c, [runner("x", "b/b", .Ready)], [], true, SPARE_SECONDS + 1) == [Move.Retire { name: "x" }]
+}
 
 test "one runner is kept ready for each repository" {
     assert plan(config(), [], [], true, 0) == [Move.Start { repo: "a/a" }, Move.Start { repo: "b/b" }]

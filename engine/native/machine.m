@@ -70,7 +70,6 @@ int stoker_machine(const char *folder, size_t folder_length, const char *boot, s
     NSError *error = nil;
 
     VZLinuxBootLoader *loader = [[VZLinuxBootLoader alloc] initWithKernelURL:[here URLByAppendingPathComponent:@"kernel"]];
-    loader.initialRamdiskURL = [here URLByAppendingPathComponent:@"initrd"];
     loader.commandLine = text(boot, boot_length);
 
     VZVirtualMachineConfiguration *c = [VZVirtualMachineConfiguration new];

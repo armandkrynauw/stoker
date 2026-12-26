@@ -122,10 +122,7 @@ fn sample(args: Vec<str>) -> Model {
     if args.contains("update") { m.st.update = core.Update { offer: .Ready, version: "0.3.0", url: "https://github.com", at: at - 240 } }
     if args.contains("paused") { m.cfg.paused = true }
     if args.contains("hold") { m.st.hold = "On battery" }
-    if args.contains("quiet") {
-        m.st.runners = [core.Runner { name: "run-1", repo: SHOP, github: 1, phase: .Ready, since: at - 20 }]
-        return m
-    }
+    if args.contains("quiet") { return m }
     m.st.runners = [
         core.Runner { name: "run-1", repo: SHOP, slot: 0, github: 1, phase: .Busy, since: at - 74, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(34, 1), ..sample_job(7, "test", SHOP, "keep-names-on-screen", .Running, 74, 0) }) }
         core.Runner { name: "run-2", repo: DEPOT, slot: 1, github: 2, phase: .Busy, since: at - 31, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(14, 9), ..sample_job(8, "components", DEPOT, "keep-names-on-screen", .Running, 31, 0) }) }

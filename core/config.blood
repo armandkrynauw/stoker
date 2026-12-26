@@ -5,9 +5,9 @@ namespace core
 @derive(std.Json, Eq)
 pub struct Repo {
     pub name: str
-    pub ready: u64 = 1
+    pub ready: u64 = 0
     pub cpus: u64 = 2
-    pub memory_gb: u64 = 4
+    pub memory_gb: u64 = 2
 }
 
 @derive(std.Json, Eq, Copy)

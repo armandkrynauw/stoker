@@ -85,12 +85,14 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, ui.desktop.Creden
         finish(mut s, mut m, t)
         settle(mut s, mut m, t)
         s.hold = hold_reason(c)
+        let starts: Vec<core.Repo> = []
         for step in core.plan(c, s.runners, startable(c, s), s.hold.is_empty() && now() >= m.retry_at, now()) {
             match step {
-                .Start { repo } => if built(s, repo) { if c.find(repo) is .Some(r) { start(r, mut s, mut m, t)? } }
+                .Start { repo } => if built(s, repo) { if c.find(repo) is .Some(r) { starts.push(r.clone()) } }
                 .Retire { name } => retire(name, mut s, t)
             }
         }
+        start(starts, mut s, mut m, t)?
         if now() - m.failed_at < 60 { s.problem = "A runner stopped before it took a job. Trying again in a minute." }
     } catch { Trouble { said } => s.problem = said.clone() }
     if c.awake { rest_later(s, mut m) }
@@ -127,7 +129,7 @@ fn image_of(repo: str, mut m: Memory) -> core.Image needs { World } {
         m.version_at = now()
         try { m.version = newest_runner()?.0 } catch { Trouble { .. } => () }
     }
-    let changed = i.script != mark(setup_script(repo))
+    let changed = i.script != recipe(repo)
     let old = !m.version.is_empty() && i.version != m.version
     if i.build == .Missing || changed || (i.build == .Ready && old) { build_apart(repo); i.build = .Building }
     i
@@ -146,7 +148,7 @@ fn drop_disks(c: core.Config) needs { World } {
 
 /// Starts the build in a process of its own, so the helper keeps looking after the runners.
 fn build_apart(repo: str) needs { World } {
-    save(image_path(repo), core.Image { build: .Building, stage: .Download, stage_at: now(), began: now(), script: mark(setup_script(repo)), at: now(), ..read_image(repo) })
+    save(image_path(repo), core.Image { build: .Building, stage: .Download, stage_at: now(), began: now(), script: recipe(repo), at: now(), ..read_image(repo) })
     let _ = run("/bin/sh", ["-c", "nohup \"$$1\" image \"$$2\" >/dev/null 2>&1 &", "sh", self_path(), repo.clone()]) ?? ""
 }
 
@@ -282,24 +284,47 @@ fn drop_logs(s: core.State) needs { World, Kept } {
     for e in std.sys.Fs.list("${home()}/logs") ?? [] { if e.name.starts_with("job-") && !kept.contains(e.name) { std.sys.Fs.remove("${home()}/logs/${e.name}") ?? () } }
 }
 
-fn start(repo: core.Repo, mut s: core.State, mut m: Memory, t: str) needs { World } fails { Trouble } {
-    let name = "$RUNS${std.sys.Clock.wall().ns / 1_000_000 % 100_000_000}"
-    let slot = core.free_slot(s.runners)
-    s.runners.push(core.Runner { name: name.clone(), repo: repo.name.clone(), slot, since: now(), cpus: repo.cpus, memory_gb: repo.memory_gb })
-    save("${home()}/state.json", s)
-    try {
-        start_machine(name, disks_dir(repo.name), slot, repo.cpus, repo.memory_gb, false)?
-        let jit = register(repo.name, name, t)?
-        let _ = inside(name, LIGHT, ["${now()}"], jit.encoded_jit_config, 60)?
-        for r in mut s.runners { if r.name == name { r.github = jit.runner.id; r.phase = .Ready; r.since = now() } }
-    } catch {
-        Trouble { said } => {
-            delete_machine(name)
-            s.runners.retain { r => r.name != name }
-            m.retry_at = now() + 30
-            fail trouble("Could not start a runner. $said")
-        }
+/// Starts a runner for each of `repos`. The machines boot side by side while GitHub registers them, because a job waits for each.
+fn start(repos: Vec<core.Repo>, mut s: core.State, mut m: Memory, t: str) needs { World } fails { Trouble } {
+    if repos.is_empty() { return }
+    let names: Vec<str> = []
+    let why = ""
+    for repo in repos {
+        let slot = core.free_slot(s.runners)
+        let name = "$RUNS${std.sys.Clock.wall().ns / 1_000_000 % 100_000_000}$slot"
+        s.runners.push(core.Runner { name: name.clone(), repo: repo.name.clone(), slot, since: now(), cpus: repo.cpus, memory_gb: repo.memory_gb })
+        names.push(name.clone())
+        try { launch_machine(name, disks_dir(repo.name), slot, repo.cpus, repo.memory_gb, false)? } catch { Trouble { said } => why = said.clone() }
     }
+    save("${home()}/state.json", s)
+    let passes: Vec<str> = []
+    for i in 0..names.len() {
+        let pass = ""
+        try {
+            let jit = register(repos[i].name, names[i], t)?
+            pass = jit.encoded_jit_config.clone()
+            for r in mut s.runners { if r.name == names[i] { r.github = jit.runner.id } }
+        } catch { Trouble { said } => why = said.clone() }
+        passes.push(move pass)
+    }
+    for i in 0..names.len() {
+        let name = names[i]
+        let up = try {
+            if passes[i].is_empty() { fail trouble(why) }
+            await_machine(name)?
+            let _ = inside(name, LIGHT, ["${now()}"], passes[i], 60)?
+            true
+        } catch { Trouble { said } => { why = said.clone(); false } }
+        for r in mut s.runners {
+            if r.name != name { continue }
+            if up { r.phase = .Ready; r.since = now() } else { unregister(r.repo, r.github, t) ?? () }
+        }
+        if up { continue }
+        delete_machine(name)
+        s.runners.retain { r => r.name != name }
+        m.retry_at = now() + 30
+    }
+    if !why.is_empty() { fail trouble("Could not start a runner. $why") }
 }
 
 /// GitHub goes first: it refuses when the runner has just taken a job, and then the runner stays.

@@ -6,12 +6,15 @@ pub fn log_path(name: str) -> str needs { std.sys.Env } { "${home()}/logs/$name.
 
 fn read_image(repo: str) -> core.Image needs { std.sys.Fs, std.sys.Env } { read<core.Image>(image_path(repo)) ?? core.Image { repo: repo.clone() } }
 
+/// Tells whether an image was made by these scripts, so a new version of Stoker makes a new image too.
+fn recipe(repo: str) -> u64 needs { std.sys.Fs, std.sys.Env } { mark("$FIRST_START$PROVISION$TIDY${setup_script(repo)}") }
+
 pub fn build_image(repo: str) -> u8 needs { World } {
     // One build at a time: they share the download, and each takes a machine's worth of memory.
     let turn = try { std.sys.Fs.lock_path("${home()}/build.lock")? } catch { std.sys.IoError { .. } => return 1u8 }
     defer turn.release()
     let script = setup_script(repo)
-    let image = core.Image { repo: repo.clone(), build: .Building, script: mark(script), stage_at: now(), began: now(), at: now() }
+    let image = core.Image { repo: repo.clone(), build: .Building, script: recipe(repo), stage_at: now(), began: now(), at: now() }
     save(image_path(repo), image)
     let log = log_path("image-${core.slug(repo)}")
     std.sys.write_text(log, "") ?? ()

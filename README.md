@@ -39,7 +39,8 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Python and C build too
 
 ## How it treats your Mac
 
-- One machine is kept ready, so most jobs start at once. You can change this for each repository.
+- No machine runs while no job waits. A waiting job starts its own, which takes a few seconds. To save those, raise **Kept ready** for a repository. Each ready machine takes about 0.4 GB of memory.
+- A busy machine takes at most 2 GB, unless you allow it more. A job that needs more gets slower instead of failing. The Mac gets the memory back when the job ends.
 - New jobs wait while the Mac is on battery, or low on memory or disk space.
 - The Mac stays awake while a job runs, unless you close the lid.
 - A helper runs in the background and starts at login, so you can close the window.

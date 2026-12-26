@@ -1,7 +1,7 @@
 /// The shell scripts: one that runs on the Mac, and those that run inside the Linux machines as root.
 namespace engine
 
-/// Downloads Ubuntu's disk, kernel and initial RAM disk into `base`, unless the newest is there.
+/// Downloads Ubuntu's disk and kernel into `base`, unless the newest is there.
 /// Argument: the folder to work in. An unreachable server does no harm once there is a copy.
 const FETCH: str = r#"
 set -euo pipefail
@@ -14,15 +14,14 @@ if ! { curl -fsSL -m 30 -o sums "$from/SHA256SUMS" && curl -fsSL -m 30 -o parts 
   echo "Ubuntu's server did not answer."; exit 1
 fi
 grep -h -e "[*]$name.tar.gz$" sums > want
-grep -h -e "[*]$name-vmlinuz-generic$" -e "[*]$name-initrd-generic$" parts >> want
-test "$(wc -l < want)" -eq 3
+grep -h -e "[*]$name-vmlinuz-generic$" parts >> want
+test "$(wc -l < want)" -eq 2
 if cmp -s want ../base/want; then cd .. && rm -rf base-next; exit 0; fi
 echo "Downloading Ubuntu"
-curl -fsSL --retry 3 --parallel --remote-name-all "$from/$name.tar.gz" "$from/unpacked/$name-vmlinuz-generic" "$from/unpacked/$name-initrd-generic"
+curl -fsSL --retry 3 --parallel --remote-name-all "$from/$name.tar.gz" "$from/unpacked/$name-vmlinuz-generic"
 shasum -a 256 -c want
 tar xzf "$name.tar.gz" && mv ./*.img disk && rm "$name.tar.gz"
 gunzip -c < "$name-vmlinuz-generic" > kernel && rm "$name-vmlinuz-generic"
-mv "$name-initrd-generic" initrd
 truncate -s 40g disk
 cd .. && rm -rf base && mv base-next base
 "#
@@ -72,6 +71,12 @@ cloud-init status --wait > /dev/null || true
 systemctl disable --now snapd.service snapd.socket snapd.seeded.service pollinate.service packagekit.service unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer ssh.service ssh.socket 2> /dev/null || true
 apt-get update -qq
 apt-get install -y -qq docker.io docker-compose-v2 docker-buildx git curl wget jq unzip zip xz-utils zstd rsync build-essential python3 nftables > /dev/null
+# Docker starts when something first uses it. The rest are for hardware and logins that no machine here has.
+systemctl disable --now docker.service containerd.service multipathd.service multipathd.socket ModemManager.service udisks2.service snapd.apparmor.service apport.service e2scrub_reap.service ubuntu-fan.service lvm2-monitor.service rsyslog.service keyboard-setup.service 2> /dev/null || true
+systemctl mask getty@tty1.service serial-getty@hvc0.service
+# A job that needs more than its machine's memory gets slower instead of being killed.
+fallocate -l 4G /swap && chmod 600 /swap && mkswap /swap > /dev/null
+echo '/swap none swap sw 0 0' >> /etc/fstab
 useradd -m -s /bin/bash -G docker runner
 echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
 mkdir -p /opt/runner && cd /opt/runner
@@ -88,8 +93,6 @@ exec /opt/runner/run.sh
 S
 chmod +x /opt/runner/one-job
 cat > /etc/systemd/system/stoker-runner.service <<'S'
-[Unit]
-After=docker.service
 [Service]
 User=runner
 WorkingDirectory=/opt/runner
