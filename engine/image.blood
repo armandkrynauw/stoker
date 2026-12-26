@@ -7,7 +7,7 @@ pub fn log_path(name: str) -> str needs { std.sys.Env } { "${home()}/logs/$name.
 fn read_image(repo: str) -> core.Image needs { std.sys.Fs, std.sys.Env } { read<core.Image>(image_path(repo)) ?? core.Image { repo: repo.clone() } }
 
 /// Tells whether an image was made by these scripts, so a new version of Stoker makes a new image too.
-fn recipe(repo: str) -> u64 needs { std.sys.Fs, std.sys.Env } { mark("$FIRST_START$PROVISION$TIDY${setup_script(repo)}") }
+fn recipe(repo: str) -> u64 needs { std.sys.Fs, std.sys.Env } { mark("$FIRST_START$WAY_OUT$PROVISION$TIDY${setup_script(repo)}") }
 
 /// The machine that an image is made in.
 fn draft_of(repo: str) -> str { "image-${core.slug(repo)}" }
@@ -56,8 +56,8 @@ fn build(mut image: core.Image, draft: str, script: str, log: str) -> str needs 
     } catch { std.sys.IoError { .. } => fail trouble("Cannot write to $seed") }
     let _ = run("/bin/sh", ["-c", SEED, "sh", seed, "${home()}/base/seed.iso"])?
     reach(mut image, .Install)
-    start_machine(draft, "${home()}/base", BUILDER, 4, 4, true)?
-    let _ = inside(draft, PROVISION, ["${now()}", version.clone(), digest], "", 1800, log)?
+    start_machine(draft, "${home()}/base", 4, 4, true)?
+    let _ = inside(draft, PROVISION, ["${now()}", version.clone(), digest], WAY_OUT, 1800, log)?
     reach(mut image, .Script)
     if !script.trim().is_empty() { let _ = inside(draft, "export DEBIAN_FRONTEND=noninteractive\nset -ex\n$script", [], "", 1800, log)? }
     reach(mut image, .Finish)

@@ -43,6 +43,18 @@ The helper asks GitHub for the newest release once an hour. It downloads a later
 4. The machine registers with GitHub for one job. While it runs, the helper reads its CPU, memory and log.
 5. When the runner ends, the machine is deleted.
 
+## The network of a job
+
+A job's machine has no network card, so nothing inside it decides what it reaches. The only way out is a virtual socket to its own process on the Mac.
+
+- Inside, rules in `/opt/stoker/ways` send every TCP connection and every question about a name, from the machine and from its containers, to a small program, `engine/way_out.blood`. It opens a virtual socket for each one and says where it should go. The rules only make this invisible to programs. A job that removes them loses its network.
+- On the Mac, `serve` in `engine/native/machine.m` reads the address, refuses it or connects. It only takes IPv4 addresses, never names, so a public name with a private address is refused like the address itself. `outside` refuses private and reserved addresses, the Mac's own, and any on a network the Mac is part of.
+- Names are looked up by the Mac, with the DNS servers it uses itself.
+
+A connection opens at once inside the machine, before the Mac has made it. When that then fails, the program sees a reset instead of a refusal or a timeout.
+
+The machine that prepares an image has a normal network card, because it only runs Stoker's scripts and the owner's.
+
 ## Downloads that are kept
 
 `kept/` has one disk for each repository. Every machine gets a copy of it as a second disk, with the folders of package managers and the runner's work folder on it, so that packages are linked instead of copied. The scripts `LIGHT` and `KEEP` in `engine/scripts.blood` list the folders.
