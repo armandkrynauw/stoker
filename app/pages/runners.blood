@@ -13,7 +13,7 @@ fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
         if !m.cfg.paused { press(mut v, "pause", "Pause", p, .Pause) }
     }) { mut v =>
         let places = std.num.max(m.cfg.max, m.st.runners.len())
-        if places <= CARDS { runner_grid(m, places, p, mut v) } else { runner_rows(m, places, p, mut v) }
+        if m.st.runners.is_empty() { at_rest(p, mut v) } else if places <= CARDS { runner_grid(m, places, p, mut v) } else { runner_rows(m, places, p, mut v) }
         if !m.st.waiting.is_empty() {
             v.col("waiting", ui.Box { gap: 10.0 }) { mut v =>
                 say(mut v, "h", "Waiting for a runner", 13.0, SEMI, p.text)
@@ -31,6 +31,14 @@ fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
 }
 
 fn first(jobs: Vec<core.Job>, most: u64) -> Vec<core.Job> { [jobs[i].clone() for i in 0..std.num.min(most, jobs.len())] }
+
+/// As tall as a row of runners, so the page stays still when the first job starts.
+fn at_rest(p: Pal, mut v: ui.View<Msg>) {
+    v.col("rest", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: 12.0 }), w: .Fill, h: .Fixed(RUNNER_H), gap: 3.0, align: .Center, justify: .Center }) { mut v =>
+        say(mut v, "title", "No job is running", 13.0, MED, p.text)
+        say(mut v, "text", "A runner starts when GitHub sends one.", 12.5, REG, p.soft)
+    }
+}
 
 /// One place for every runner that may exist, so the page keeps its shape while they come and go.
 fn runner_grid(m: Model, places: u64, p: Pal, mut v: ui.View<Msg>) {
