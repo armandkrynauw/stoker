@@ -42,6 +42,7 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Python and C build too
 - **Start time.** A job waits a few seconds for its machine. Set **Kept ready** to skip the wait.
 - **Battery.** Jobs wait until you plug in, unless you allow them.
 - **Sleep.** The Mac stays awake during jobs, unless you close the lid.
+- **Terminal.** Open a running job and choose **Open terminal** to look around its machine. It closes when the job ends.
 - **Token.** It stays in your Keychain.
 - **Network.** Jobs reach the internet, but not your Mac or local network. A job with `sudo` can undo that, so only run code you trust.
 
