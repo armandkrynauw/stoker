@@ -94,10 +94,12 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, ui.desktop.Creden
         for r in mut s.runners { probe(mut r) }
         finish(mut s, mut m, t)
         settle(mut s, mut m, t)
-        s.hold = hold_reason(c)
+        let ready = startable(s, m)
+        // Nothing holds back work that nobody asks for.
+        s.hold = if ready.is_empty() && !c.repos.any({ r => r.ready > 0 }) { "" } else { hold_reason(c) }
         if s.hold == LOW_DISK { for r in c.repos { std.sys.Fs.remove(kept_path(r.name)) ?? () } }
         let starts: Vec<core.Repo> = []
-        for step in core.plan(c, s.runners, startable(s, m), s.hold.is_empty(), now()) {
+        for step in core.plan(c, s.runners, ready, s.hold.is_empty(), now()) {
             match step {
                 .Start { repo } => if built(s, repo) && !rests(m, repo) { if c.find(repo) is .Some(r) { starts.push(r.clone()) } }
                 .Retire { name } => retire(name, mut s, t)
@@ -115,6 +117,8 @@ fn learn(c: core.Config, mut s: core.State, t: str) needs { World } fails { Trou
     s.token_ends = token_ends(t)
     s.workflows = []
     for r in c.repos { for w in workflows(r.name, t) ?? [] { s.workflows.push(w.clone()) } }
+    // GitHub's answers about runs that are long over.
+    let _ = run("/usr/bin/find", ["${home()}/cache", "-maxdepth", "1", "-type", "f", "-mtime", "+1", "-delete"]) ?? ""
     s.downloads_mb = size_mb("${home()}/cache") + size_mb("${home()}/base") + size_mb("${home()}/kept")
 }
 
