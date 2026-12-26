@@ -1,23 +1,32 @@
 /// Everything that is pressed.
 namespace stoker
 
+/// How far a ring's shape lies inside a row, so that the ring is not cut off or covered by the next row.
+const RING: f32 = 5.0
+
+/// The content of a row that is clicked as a whole, with a ring while the keyboard is on that row. The row pads it with `RING`.
+fn ringed(mut v: ui.View<Msg>, gap: f32, pad: ui.Insets, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { radius: 4.0, focus_for: v.scope_id() })
+    v.row("ringed", ui.Box { style: st, h: .Fill, gap, align: .Center, pad }) { mut v => body(mut v) }
+}
+
 /// A quiet button. Its resting fill shows that it can be pressed.
 fn press(mut v: ui.View<Msg>, key: str, text: str, p: Pal, move msg: Msg) { press_in(mut v, key, text, p.text, p, move msg) }
 
 fn press_in(mut v: ui.View<Msg>, key: str, text: str, ink: ui.Color, p: Pal, move msg: Msg) {
-    let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(ink), bg: .Some(p.raised), hover_bg: .Some(p.hover), radius: 7.0, pad: ui.Insets.xy(11.0, 6.0) })
+    let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(ink), bg: .Some(p.raised), hover_bg: .Some(p.hover), radius: 7.0, focus_for: v.scope_id().child(key), pad: ui.Insets.xy(11.0, 6.0) })
     v.button_styled(key, text, st, move msg)
 }
 
 /// The one filled button of a page.
 fn primary(mut v: ui.View<Msg>, key: str, text: str, p: Pal, move msg: Msg) {
-    let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(p.on_accent), bg: .Some(p.accent), hover_bg: .Some(p.accent), hover_opacity: .Some(0.9), radius: 7.0, pad: ui.Insets.xy(11.0, 6.0) })
+    let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(p.on_accent), bg: .Some(p.accent), hover_bg: .Some(p.accent), hover_opacity: .Some(0.9), radius: 7.0, focus_for: v.scope_id().child(key), pad: ui.Insets.xy(11.0, 6.0) })
     v.button_styled(key, text, st, move msg)
 }
 
 /// A square button that only has an icon, so it says its name to a screen reader.
 fn icon_press(mut v: ui.View<Msg>, key: str, icon: str, name: str, can: bool, p: Pal, move msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(p.raised), hover_bg: .Some(if can { p.hover } else { p.raised }), radius: 7.0, opacity: if can { 1.0 } else { 0.45 } })
+    let st = v.style(ui.Style { bg: .Some(p.raised), hover_bg: .Some(if can { p.hover } else { p.raised }), radius: 7.0, focus_for: v.scope_id().child(key), opacity: if can { 1.0 } else { 0.45 } })
     v.row(key, ui.Box { style: st, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(move msg)
         v.describe(if can { 0 } else { ui.DISABLED }, name)
@@ -51,6 +60,11 @@ fn choices_row(mut v: ui.View<Msg>, key: str, p: Pal, body: |mut ui.View<Msg>| -
 
 fn choice(mut v: ui.View<Msg>, key: str, text: str, on: bool, p: Pal, move msg: Msg) {
     let fill = if on { p.raised } else { p.sunk }
-    let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(if on { p.text } else { p.soft }), hover_color: .Some(p.text), bg: .Some(fill), hover_bg: .Some(fill), radius: 6.0, pad: ui.Insets.xy(10.0, 4.0) })
-    v.button_styled(key, text, st, move msg)
+    v.row(key, ui.Box { style: v.style(ui.Style { bg: .Some(fill), hover_bg: .Some(fill), radius: 6.0, pad: ui.Insets.all(RING) }), w: .Hug, h: .Fixed(26.0) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(if on { ui.SELECTED } else { 0 }, "")
+        ringed(mut v, 0.0, ui.Insets.xy(5.0, 0.0)) { mut v =>
+            v.text("t", text, v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(if on { p.text } else { p.soft }), hover_color: .Some(p.text), inherit_hover: true }))
+        }
+    }
 }
