@@ -1,0 +1,164 @@
+/// Calls GitHub's API and puts its answers in our words.
+namespace engine
+
+fn api() -> str needs { std.sys.Env } { std.sys.Env.var("STOKER_API") ?? "https://api.github.com" }
+
+/// Calls GitHub. Unchanged answers come from the cache and do not count against the hourly limit.
+fn github(method: str, path: str, body: str, token: str) -> str needs { World } fails { Trouble } {
+    let args: Vec<str> = ["-sS", "-m", "15", "--config", "-", "-X", method.clone(), "-w", "\n%{http_code}", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28"]
+    let kept = "${home()}/cache/${mark(path)}"
+    let cached = method == "GET"
+    if cached { for a in ["--etag-compare", "$kept.tag", "--etag-save", "$kept.tag"] { args.push(a.clone()) } }
+    if !body.is_empty() { args.push("-d"); args.push(body.clone()) }
+    args.push("${api()}$path")
+    let said = run_secret("/usr/bin/curl", args, "header = \"Authorization: Bearer $token\"\n", 20)?
+    let cut = said.len() - std.num.min(said.len(), 3)
+    let code = said[cut..].clone()
+    let answer = said[0..cut].trim()
+    if code == "304" { return std.sys.Fs.read_text("$kept.json") ?? "" }
+    if !code.starts_with("2") {
+        if cached { std.sys.Fs.remove("$kept.tag") ?? () }
+        fail trouble(if code == "401" { "GitHub refused the token. Replace it in Settings." }
+            else if code == "429" || (code == "403" && answer.lower().contains("rate limit")) { "GitHub allows no more requests for now. Stoker keeps trying." }
+            else if code == "403" || code == "404" { "The token has no access, or lacks a permission." }
+            else { "GitHub answered $code" })
+    }
+    if cached { std.sys.Fs.write_atomic("$kept.json", answer) ?? () }
+    answer
+}
+
+fn understand<T: std.Json>(text: str) -> T fails { Trouble } {
+    try { std.json.decode<T>(text)? } catch { std.json.Bad { .. } => fail trouble("GitHub's answer was not understood") }
+}
+
+@derive(std.Json) struct GhRepo { full_name: str, archived: bool = false }
+@derive(std.Json) struct GhRunner { id: u64, name: str, status: str, busy: bool }
+@derive(std.Json) struct GhRunners { runners: Vec<GhRunner> }
+@derive(std.Json) struct GhRun { id: u64, event: str = "", head_branch: Option<str> = .None }
+@derive(std.Json) struct GhMain { default_branch: str }
+@derive(std.Json) struct GhRuns { workflow_runs: Vec<GhRun> }
+@derive(std.Json) struct GhStep { name: str, status: str, conclusion: Option<str> = .None, started_at: Option<str> = .None, completed_at: Option<str> = .None }
+@derive(std.Json) struct GhWorkflow { name: str, path: str, state: str }
+@derive(std.Json) struct GhWorkflows { workflows: Vec<GhWorkflow> }
+@derive(std.Json) struct GhJob {
+    id: u64, run_id: u64 = 0, name: str, status: str
+    conclusion: Option<str> = .None, runner_name: Option<str> = .None, workflow_name: Option<str> = .None, head_branch: Option<str> = .None
+    created_at: Option<str> = .None, started_at: Option<str> = .None, completed_at: Option<str> = .None, html_url: Option<str> = .None
+    labels: Vec<str> = [], steps: Vec<GhStep> = []
+}
+@derive(std.Json) struct GhJobs { jobs: Vec<GhJob> }
+@derive(std.Json) struct GhJit { runner: GhNew, encoded_jit_config: str }
+@derive(std.Json, Copy) struct GhNew { id: u64 }
+@derive(std.Json) struct GhAsset { name: str, url: str = "", digest: Option<str> = .None }
+@derive(std.Json) struct GhRelease { tag_name: str, html_url: Option<str> = .None, assets: Vec<GhAsset> }
+
+fn owned(o: Option<str>) -> str { if o is .Some(s) { s.clone() } else { "" } }
+
+fn outcome_of(status: str, how: str) -> core.Outcome {
+    if status == "in_progress" { .Running } else if status != "completed" { .Waiting }
+    else if how == "success" { .Passed } else if how == "cancelled" || how == "skipped" { .Cancelled } else { .Failed }
+}
+
+fn between(started: i64, ended: i64) -> i64 { if started > 0 && ended > started { ended - started } else { 0 } }
+
+fn job_of(repo: str, j: GhJob) -> core.Job {
+    let started = seconds_of(j.started_at ?? "")
+    let outcome = outcome_of(j.status, j.conclusion ?? "")
+    let steps = [core.Step { name: s.name.clone(), outcome: outcome_of(s.status, s.conclusion ?? ""), since: seconds_of(s.started_at ?? ""), took: between(seconds_of(s.started_at ?? ""), seconds_of(s.completed_at ?? "")) } for s in j.steps]
+    core.Job {
+        id: j.id, repo: repo.clone(), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps
+        since: if outcome == .Waiting { seconds_of(j.created_at ?? "") } else { started }
+        took: between(started, seconds_of(j.completed_at ?? "")), waited: if outcome == .Waiting { 0 } else { between(seconds_of(j.created_at ?? ""), started) }
+    }
+}
+
+/// The repository's own workflow files that are switched on.
+fn workflows(repo: str, token: str) -> Vec<core.Workflow> needs { World } fails { Trouble } {
+    let found = understand<GhWorkflows>(github("GET", "/repos/$repo/actions/workflows?per_page=50", "", token)?)?
+    [core.Workflow { repo: repo.clone(), name: w.name.clone(), path: w.path.clone() } for w in found.workflows if w.state == "active" && w.path.starts_with(".github/")]
+}
+
+/// GitHub sends the day a token ends with every answer.
+fn token_ends(token: str) -> i64 needs { World } {
+    let said = run_secret("/usr/bin/curl", ["-sS", "-m", "15", "--config", "-", "-o", "/dev/null", "-w", "%header{github-authentication-token-expiration}", "${api()}/rate_limit"], "header = \"Authorization: Bearer $token\"\n", 20) ?? ""
+    seconds_of(said.trim().replace(" UTC", "Z").replace(" ", "T"))
+}
+
+fn repos_reached(token: str) -> Vec<str> needs { World } fails { Trouble } {
+    let names: Vec<str> = []
+    for n in 1..11 {
+        let page = understand<Vec<GhRepo>>(github("GET", "/user/repos?per_page=100&sort=pushed&page=$n", "", token)?)?
+        for r in page { if !r.archived { names.push(r.full_name.clone()) } }
+        if page.len() < 100 { break }
+    }
+    names
+}
+
+/// Every unfinished run's jobs that these runners can take, with the name of the runner that has each.
+fn jobs_open(repo: str, token: str) -> Vec<(core.Job, str)> needs { World } fails { Trouble } {
+    let found: Vec<(core.Job, str)> = []
+    let seen: Vec<u64> = []
+    for status in ["queued", "in_progress"] {
+        let runs = understand<GhRuns>(github("GET", "/repos/$repo/actions/runs?status=$status&per_page=100", "", token)?)?
+        for r in runs.workflow_runs {
+            if seen.contains(r.id) { continue }
+            seen.push(r.id)
+            // A matrix can have 256 jobs.
+            for n in 1..11 {
+                let page = understand<GhJobs>(github("GET", "/repos/$repo/actions/runs/${r.id}/jobs?per_page=100&page=$n", "", token)?)?
+                for j in page.jobs { if core.takes(j.labels) { found.push((job_of(repo, j), owned(j.runner_name))) } }
+                if page.jobs.len() < 100 { break }
+            }
+        }
+    }
+    found
+}
+
+fn job_now(repo: str, id: u64, token: str) -> core.Job needs { World } fails { Trouble } {
+    job_of(repo, understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?)
+}
+
+/// Whether the job passed and ran merged code, by GitHub's word and not the machine's.
+fn passed_on_main(repo: str, id: u64, token: str) -> bool needs { World } fails { Trouble } {
+    let j = understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?
+    // The runner can be gone a moment before GitHub says how its job ended.
+    for _ in 0..5 {
+        if j.status == "completed" { break }
+        std.sys.Clock.sleep(std.time.seconds(1))
+        j = understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?
+    }
+    if (j.conclusion ?? "") != "success" { return false }
+    let r = understand<GhRun>(github("GET", "/repos/$repo/actions/runs/${j.run_id}", "", token)?)?
+    let main = understand<GhMain>(github("GET", "/repos/$repo", "", token)?)?.default_branch
+    core.may_keep(r.event, r.head_branch ?? "", main)
+}
+
+/// Saves a finished job's whole log, without the time before each line. GitHub answers with another address to read it from.
+fn save_log(repo: str, id: u64, token: str) needs { World } {
+    let path = log_path("job-$id")
+    let args: Vec<str> = ["-fsSL", "-m", "60", "--config", "-", "-o", "$path.new", "${api()}/repos/$repo/actions/jobs/$id/logs"]
+    try {
+        let _ = run_secret("/usr/bin/curl", args, "header = \"Authorization: Bearer $token\"\n", 70)?
+        let _ = run("/bin/sh", ["-c", "sed -E 's/^[0-9-]+T[0-9:.]+Z //' \"$$0.new\" > \"$$0\"; rm -f \"$$0.new\"", path])?
+    } catch { Trouble { .. } => () }
+}
+
+fn register(repo: str, name: str, token: str) -> GhJit needs { World } fails { Trouble } {
+    let body = "{\"name\":\"$name\",\"runner_group_id\":1,\"labels\":[\"self-hosted\",\"linux\",\"arm64\",\"${core.LABEL}\"],\"work_folder\":\"_work\"}"
+    understand<GhJit>(github("POST", "/repos/$repo/actions/runners/generate-jitconfig", body, token)?)?
+}
+
+/// Fails when GitHub has just given the runner a job, which is how a retiring runner is kept.
+fn unregister(repo: str, id: u64, token: str) needs { World } fails { Trouble } {
+    if id > 0 { let _ = github("DELETE", "/repos/$repo/actions/runners/$id", "", token)? }
+}
+
+/// The newest runner and the SHA-256 GitHub published for it.
+fn newest_runner() -> (str, str) needs { World } fails { Trouble } {
+    let r = understand<GhRelease>(run("/usr/bin/curl", ["-fsSL", "-m", "15", "https://api.github.com/repos/actions/runner/releases/latest"])?)?
+    let version = r.tag_name.replace("v", "")
+    for a in r.assets {
+        if a.name == "actions-runner-linux-arm64-$version.tar.gz" { return (version, (a.digest ?? "").replace("sha256:", "")) }
+    }
+    fail trouble("GitHub has no runner for this Mac's processor")
+}
