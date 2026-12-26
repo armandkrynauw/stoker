@@ -72,6 +72,12 @@ pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now:
     steps
 }
 
+/// Whether later jobs may use what this run downloaded. A pull request runs code that nobody has merged,
+/// so it reads the kept downloads but never changes them.
+pub fn may_keep(event: str, branch: str, main: str) -> bool {
+    !main.is_empty() && branch == main && (event == "push" || event == "schedule" || event == "workflow_dispatch")
+}
+
 /// The lowest share of the CPUs that no runner uses.
 pub fn free_slot(runners: Vec<Runner>) -> u64 {
     loop (s: u64 = 0) {

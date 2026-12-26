@@ -54,6 +54,8 @@ pub struct Runner {
     pub memory_gb: u64 = 4
     pub cpu_usec: u64 = 0
     pub sampled_ms: u64 = 0
+    /// Which version of the repository's kept downloads its disk was copied from.
+    pub kept: i64 = 0
 }
 
 @derive(std.Json, Eq, Copy)

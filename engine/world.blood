@@ -64,7 +64,7 @@ fn save<T: std.Json>(path: str, what: T) needs { std.sys.Fs } {
 pub fn read_state() -> core.State needs { std.sys.Fs, std.sys.Env } { read<core.State>("${home()}/state.json") ?? core.State {} }
 
 pub fn make_home() needs { std.sys.Fs, std.sys.Env } {
-    for d in ["orders", "images", "disks", "machines", "logs", "setup", "cache"] {
+    for d in ["orders", "images", "disks", "machines", "logs", "setup", "cache", "kept"] {
         std.sys.Fs.make_dir_all("${home()}/$d") ?? ()
     }
 }
@@ -126,6 +126,7 @@ pub fn forget_token() needs { ui.desktop.CredentialHost } {
 
 /// What a new runner must leave for everything else.
 const MEMORY_LEFT_GB: u64 = 4
+const LOW_DISK: str = "Low on disk space"
 
 fn largest(c: core.Config) -> u64 {
     let most: u64 = 0
@@ -141,7 +142,7 @@ fn hold_reason(c: core.Config) -> str needs { World } {
     let all_gb = (std.num.parse_u64((run("/usr/sbin/sysctl", ["-n", "hw.memsize"]) ?? "").trim()) ?? 0) / 1_073_741_824
     if all_gb > 0 && all_gb * left / 100 < largest(c) + MEMORY_LEFT_GB { return "Low on memory" }
     let free = (run("/bin/sh", ["-c", "df -k / | awk 'NR==2 {print $4}'"]) ?? "").trim()
-    if (std.num.parse_u64(free) ?? 99_000_000) < 8_000_000 { return "Low on disk space" }
+    if (std.num.parse_u64(free) ?? 99_000_000) < 8_000_000 { return LOW_DISK }
     ""
 }
 

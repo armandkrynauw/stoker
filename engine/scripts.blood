@@ -150,12 +150,49 @@ const LIGHT: str = r#"
 set -e
 date -s "@$1" > /dev/null
 nft -f /opt/stoker/fence
+# An IPv6 address arrives seconds after the start, and a browser drops its requests when an address changes.
+for i in /proc/sys/net/ipv6/conf/en*/disable_ipv6; do echo 1 > "$i"; done
 install -d -o runner -m 700 /run/stoker
+work=/opt/runner/_work
+mkdir -p $work
+if [ -b /dev/vdb ]; then
+  mount -o noatime /dev/vdb $work 2> /dev/null || { mkfs.ext4 -qF -m 0 /dev/vdb && mount -o noatime /dev/vdb $work; }
+  # On the same disk as the work folder, so that package managers can link files instead of copying them.
+  for d in .bun .npm .cache .yarn/berry .local/share/pnpm .cargo/registry .cargo/git .rustup go/pkg/mod .gradle/caches .gradle/wrapper .m2/repository .nuget/packages; do
+    [ -e "/home/runner/$d" ] && continue
+    sudo -u runner mkdir -p "/home/runner/$(dirname "$d")"
+    mkdir -p "$work/_home/$d"
+    ln -s "$work/_home/$d" "/home/runner/$d"
+  done
+  mkdir -p $work/_tool
+  chown runner $work $work/_tool
+  find $work/_home -type d -user root -exec chown runner {} +
+  find /home/runner -maxdepth 3 -type l -user root -exec chown -h runner {} +
+  touch /run/stoker/began
+fi
+chown runner $work
 umask 077
 cat > /run/stoker/jit
 chown runner /run/stoker/jit
 for i in $(seq 100); do ip -4 route show default | grep -q . && break; sleep 0.1; done
 systemctl start stoker-runner
+"#
+
+/// Leaves only downloads on the second disk, and prints whether the job added any.
+/// The folders are the ones that `LIGHT` links, the runner's tools, and where pnpm keeps packages next to a project.
+const KEEP: str = r#"
+set -e
+work=/opt/runner/_work
+systemctl stop docker.socket docker 2> /dev/null || true
+cd $work
+find . -mindepth 1 -maxdepth 1 ! -name _home ! -name _tool ! -name .pnpm-store ! -name lost+found -exec rm -rf {} +
+[ -n "$(find . -mindepth 2 -newer /run/stoker/began -print -quit)" ] || { echo same; exit 0; }
+# Old versions pile up, so past this size the next run starts again from nothing.
+[ "$(du -sm . | cut -f1)" -lt 6000 ] || rm -rf _home _tool .pnpm-store
+cd /
+fstrim $work
+umount $work
+echo changed
 "#
 
 /// Prints whether the runner is alive, its CPU time in microseconds and its memory in kilobytes.
