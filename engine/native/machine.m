@@ -103,6 +103,11 @@ int stoker_machine(const char *folder, size_t folder_length, const char *boot, s
     c.networkDevices = @[net];
     c.entropyDevices = @[[[VZVirtioEntropyDeviceConfiguration alloc] init]];
     c.socketDevices = @[[[VZVirtioSocketDeviceConfiguration alloc] init]];
+    if (VZLinuxRosettaDirectoryShare.availability == VZLinuxRosettaAvailabilityInstalled) {
+        VZVirtioFileSystemDeviceConfiguration *rosetta = [[VZVirtioFileSystemDeviceConfiguration alloc] initWithTag:@"rosetta"];
+        rosetta.share = [[VZLinuxRosettaDirectoryShare alloc] initWithError:&error];
+        if (rosetta.share) c.directorySharingDevices = @[rosetta];
+    }
 
     VZVirtioConsoleDeviceSerialPortConfiguration *console = [[VZVirtioConsoleDeviceSerialPortConfiguration alloc] init];
     console.attachment = [[VZFileSerialPortAttachment alloc] initWithURL:[here URLByAppendingPathComponent:@"console.log"] append:NO error:&error];
