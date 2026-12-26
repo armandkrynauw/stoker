@@ -33,13 +33,14 @@ fn understand<T: std.Json>(text: str) -> T fails { Trouble } {
 @derive(std.Json) struct GhRepo { full_name: str, archived: bool = false }
 @derive(std.Json) struct GhRunner { id: u64, name: str, status: str, busy: bool }
 @derive(std.Json) struct GhRunners { runners: Vec<GhRunner> }
-@derive(std.Json, Copy) struct GhRun { id: u64 }
+@derive(std.Json) struct GhRun { id: u64, event: str = "", head_branch: Option<str> = .None }
+@derive(std.Json) struct GhMain { default_branch: str }
 @derive(std.Json) struct GhRuns { workflow_runs: Vec<GhRun> }
 @derive(std.Json) struct GhStep { name: str, status: str, conclusion: Option<str> = .None, started_at: Option<str> = .None, completed_at: Option<str> = .None }
 @derive(std.Json) struct GhWorkflow { name: str, path: str, state: str }
 @derive(std.Json) struct GhWorkflows { workflows: Vec<GhWorkflow> }
 @derive(std.Json) struct GhJob {
-    id: u64, name: str, status: str
+    id: u64, run_id: u64 = 0, name: str, status: str
     conclusion: Option<str> = .None, runner_name: Option<str> = .None, workflow_name: Option<str> = .None, head_branch: Option<str> = .None
     created_at: Option<str> = .None, started_at: Option<str> = .None, completed_at: Option<str> = .None, html_url: Option<str> = .None
     labels: Vec<str> = [], steps: Vec<GhStep> = []
@@ -108,6 +109,21 @@ fn jobs_open(repo: str, token: str) -> Vec<(core.Job, str)> needs { World } fail
 
 fn job_now(repo: str, id: u64, token: str) -> core.Job needs { World } fails { Trouble } {
     job_of(repo, understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?)
+}
+
+/// Whether the job passed and ran merged code, by GitHub's word and not the machine's.
+fn passed_on_main(repo: str, id: u64, token: str) -> bool needs { World } fails { Trouble } {
+    let j = understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?
+    // The runner can be gone a moment before GitHub says how its job ended.
+    for _ in 0..5 {
+        if j.status == "completed" { break }
+        std.sys.Clock.sleep(std.time.seconds(1))
+        j = understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?
+    }
+    if (j.conclusion ?? "") != "success" { return false }
+    let r = understand<GhRun>(github("GET", "/repos/$repo/actions/runs/${j.run_id}", "", token)?)?
+    let main = understand<GhMain>(github("GET", "/repos/$repo", "", token)?)?.default_branch
+    core.may_keep(r.event, r.head_branch ?? "", main)
 }
 
 /// Saves a finished job's whole log, without the time before each line. GitHub answers with another address to read it from.

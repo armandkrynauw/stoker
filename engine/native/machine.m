@@ -88,6 +88,13 @@ int stoker_machine(const char *folder, size_t folder_length, const char *boot, s
         if (!first) return refuse(error);
         [disks addObject:[[VZVirtioBlockDeviceConfiguration alloc] initWithAttachment:first]];
     }
+    NSURL *cache = [here URLByAppendingPathComponent:@"cache"];
+    if ([NSFileManager.defaultManager fileExistsAtPath:cache.path]) {
+        VZDiskImageStorageDeviceAttachment *second = [[VZDiskImageStorageDeviceAttachment alloc]
+            initWithURL:cache readOnly:NO cachingMode:VZDiskImageCachingModeCached synchronizationMode:VZDiskImageSynchronizationModeNone error:&error];
+        if (!second) return refuse(error);
+        [disks addObject:[[VZVirtioBlockDeviceConfiguration alloc] initWithAttachment:second]];
+    }
     c.storageDevices = disks;
 
     VZVirtioNetworkDeviceConfiguration *net = [[VZVirtioNetworkDeviceConfiguration alloc] init];

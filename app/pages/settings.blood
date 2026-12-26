@@ -89,6 +89,6 @@ fn storage(m: Model, p: Pal, mut v: ui.View<Msg>) {
             setting(mut v, r.name, "Image for ${core.short(r.name)}", "", p) { mut v => say(mut v, "s", if i.size_mb == 0 { "Not prepared" } else { core.size(i.size_mb) }, 12.5, REG, p.soft) }
             rule(mut v, "r-${r.name}", p)
         }
-        setting(mut v, "downloads", "Downloads", "Ubuntu, used to prepare images.", p) { mut v => say(mut v, "s", core.size(m.st.downloads_mb), 12.5, REG, p.soft) }
+        setting(mut v, "downloads", "Downloads", "Ubuntu, and what jobs downloaded before.", p) { mut v => say(mut v, "s", core.size(m.st.downloads_mb), 12.5, REG, p.soft) }
     }
 }
