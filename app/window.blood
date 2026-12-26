@@ -70,7 +70,13 @@ fn refresh(mut m: Model) needs { engine.World, engine.Kept } {
     try { read_jobs(mut m)? } catch { e => m.note = engine.database_trouble(e) }
     let repo = match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
     m.script = if repo.is_empty() { "" } else { engine.setup_script(repo) }
-    m.log = if m.page is .Job(id) { core.log_part(engine.log_end("job-$id", 400), 30) } else if repo.is_empty() { [] } else { engine.log_end("image-${core.slug(repo)}", 12) }
+    m.log = if m.page is .Job(id) { core.log_part(engine.log_end("job-$id", 400), 30) } else if repo.is_empty() { [] } else { said(engine.log_end("image-${core.slug(repo)}", 60)) }
+}
+
+/// The last lines of an image's log that say something. Each part of the build ends with a line for Stoker itself.
+fn said(lines: Vec<str>) -> Vec<str> {
+    let kept = [l.clone() for l in lines if !l.trim().is_empty() && !l.starts_with("exit ")]
+    [kept[i].clone() for i in kept.len() - std.num.min(kept.len(), LOG_LINES)..kept.len()]
 }
 
 /// Reads finished jobs, but only when there is a new one or another page asks for more.
