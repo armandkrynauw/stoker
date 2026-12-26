@@ -34,7 +34,7 @@ runs-on: stoker
 
 ## What your jobs get
 
-Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Python and C build tools. If they need more, open the repository and choose **Write script**. The script runs once, as root, while the image is prepared.
+Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Git LFS, the GitHub CLI, Node, Python, CMake and C build tools. Setup actions such as `actions/setup-node` and `ruby/setup-ruby` work as they do on GitHub's runners. If your jobs need more, open the repository and choose **Write script**. The script runs once, as root, while the image is prepared.
 
 ## Good to know
 

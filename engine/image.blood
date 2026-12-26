@@ -56,7 +56,7 @@ fn build(mut image: core.Image, draft: str, script: str, log: str) -> str needs 
     start_machine(draft, "${home()}/base", BUILDER, 4, 4, true)?
     let _ = inside(draft, PROVISION, ["${now()}", version.clone(), digest], "", 1800, log)?
     reach(mut image, .Script)
-    if !script.trim().is_empty() { let _ = inside(draft, "export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1\nset -ex\n$script", [], "", 1800, log)? }
+    if !script.trim().is_empty() { let _ = inside(draft, "export DEBIAN_FRONTEND=noninteractive\nset -ex\n$script", [], "", 1800, log)? }
     reach(mut image, .Finish)
     let _ = inside(draft, TIDY, [], "", 60, log)?
     if !wait_until_off(draft, 60) { fail trouble("The Linux machine did not shut down") }
