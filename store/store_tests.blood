@@ -42,6 +42,18 @@ test "old jobs keep their steps but not their samples" {
     }
 }
 
+test "a repository's jobs and the failed ones are found behind any number of newer ones" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        migrate()?
+        keep_job(sample(1, 100))?
+        keep_job(core.Job { repo: "a/quiet", outcome: .Passed, ..sample(2, 200) })?
+        for i in 3..40u64 { keep_job(core.Job { repo: "a/busy", outcome: .Passed, ..sample(i, i.to_i64() * 100) })? }
+        assert [j.id for j in recent_jobs(5, "a/quiet")?] == [2]
+        assert [j.id for j in recent_jobs(5, "", true)?] == [1]
+        assert recent_jobs(5, "a/quiet", true)?.is_empty() && recent_jobs(50)?.len() == 39
+    }
+}
+
 test "every version so far opens with this one, and the list has no gaps" {
     for i in 0..MIGRATIONS.len() { assert MIGRATIONS[i].version == i.to_i64() + 1 }
     assert MIGRATIONS[MIGRATIONS.len() - 1].version == NEWEST
