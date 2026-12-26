@@ -1,7 +1,6 @@
 <div align="center">
   <img src="assets/icon/icon.svg" width="128" alt="A furnace with a fire behind its bars">
-  <h1>Stoker</h1>
-  <p>Keeps your GitHub Actions runners fed.</p>
+  <h1>Stoker<br><sub><sub>Burn your Mac, not your CI credits.</sub></sub><br>&nbsp;</h1>
 </div>
 
 Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Every job gets a fresh Linux machine with Docker, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose.
