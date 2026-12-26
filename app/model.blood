@@ -60,6 +60,12 @@ pub enum Msg {
 @derive(Eq)
 pub enum Task { Save, Order(core.Order), Visit(str), EditScript(str), Terminal(str), Copy(str), PasteToken, ForgetToken }
 
+/// Finished jobs that were asked for because `recent` may not reach back to them.
+pub struct Found { repo: str, only_failed: bool, jobs: Vec<core.Job> }
+
+/// What the jobs of the chosen days add up to.
+pub struct Sums { all: Option<core.Usual>, saved: i64, days: Vec<core.Day>, kinds: Vec<core.Usual> }
+
 pub struct Model {
     cfg: core.Config = core.Config {}
     st: core.State = core.State {}
@@ -72,13 +78,16 @@ pub struct Model {
     only_failed: bool = false
     search: str = ""
     days: u64 = 30
-    /// The newest finished jobs, and the one that is open with its steps and samples.
+    /// The newest finished jobs, those of the open page, and the one that is open with its steps and samples.
     recent: Vec<core.Job> = []
+    found: Option<Found> = .None
     opened: Option<core.Job> = .None
     /// The job that was newest when they were read.
     read: Option<u64> = .None
-    /// The jobs of the last 30 days while the statistics are open, and how far the clock is ahead of UTC.
+    /// The jobs since `past_from`, 30 days ago, once the statistics were opened, what they add up to, and how far the clock is ahead of UTC.
     past: Vec<core.Past> = []
+    past_from: Option<i64> = .None
+    sums: Option<Sums> = .None
     ahead: i64 = 0
     copied: bool = false
     /// The end of the log that the open page shows.
@@ -101,6 +110,7 @@ pub struct Model {
 }
 
 pub const TOKEN_PAGE: str = "https://github.com/settings/personal-access-tokens/new?name=Stoker&description=Registers+runners+on+this+Mac&expires_in=90&actions=read&administration=write"
+pub const TOKENS_PAGE: str = "https://github.com/settings/personal-access-tokens"
 pub const RUNS_ON: str = "runs-on: ${core.LABEL}"
 
 pub fn Limit.bounds(l: Limit) -> (u64, u64) { match l { .Max => (1, 20), .Ready => (0, 4), .Cpus => (1, 8), .Memory => (2, 16) } }
@@ -110,7 +120,6 @@ pub fn Limit.read(l: Limit, c: core.Config, repo: str) -> u64 {
     match l { .Max => c.max, .Ready => r.ready, .Cpus => r.cpus, .Memory => r.memory_gb }
 }
 
-pub const TOKENS_PAGE: str = "https://github.com/settings/personal-access-tokens"
 fn write_limit(l: Limit, mut c: core.Config, repo: str, n: u64) {
     if l == .Max { c.max = n; return }
     for r in mut c.repos {
@@ -124,17 +133,51 @@ pub fn Model.light(m: Model) -> bool { match m.cfg.look { .System => m.mac_light
 /// The helper looks every few seconds, so a longer silence means it is not running.
 pub fn Model.asleep(m: Model) -> bool { m.now > 0 && m.now - m.st.beat > 90 }
 
-/// Every job that is known, with the unfinished ones first.
-pub fn Model.jobs(m: Model) -> Vec<core.Job> {
+fn Model.unfinished(m: Model) -> Vec<core.Job> {
     let all = m.st.waiting.clone()
     for r in m.st.runners { if r.job is .Some(j) { all.push(j.clone()) } }
+    all
+}
+
+/// The unfinished jobs and the newest finished ones.
+pub fn Model.jobs(m: Model) -> Vec<core.Job> {
+    let all = m.unfinished()
     for j in m.recent { all.push(j.clone()) }
     all
+}
+
+/// The repository whose jobs the open page lists, or empty for all, and whether it lists only failed ones.
+pub fn Model.wanted(m: Model) -> (str, bool) {
+    match m.page { .Repo(name) => (name.clone(), false), .Setup(name) => (name.clone(), false), .Jobs => ("", m.only_failed), _ => ("", false) }
+}
+
+/// The finished jobs of the open page, or none until they are read.
+pub fn Model.finished(m: Model) -> Option<Vec<core.Job>> {
+    let (repo, only_failed) = m.wanted()
+    if repo.is_empty() && !only_failed { return .Some(m.recent.clone()) }
+    if m.found is .Some(f) { if f.repo == repo && f.only_failed == only_failed { return .Some(f.jobs.clone()) } }
+    .None
+}
+
+/// The jobs of the open page with the unfinished ones first, or none until they are read.
+pub fn Model.listed(m: Model) -> Option<Vec<core.Job>> {
+    let .Some(finished) = m.finished() else { return .None }
+    let (repo, only_failed) = m.wanted()
+    let all = [j.clone() for j in m.unfinished() if !only_failed && (repo.is_empty() || j.repo == repo)]
+    for j in finished { all.push(j.clone()) }
+    .Some(all)
+}
+
+pub fn sums(m: Model) -> Sums {
+    let from = core.first_day(m.now, m.ahead, m.days)
+    let past = [x.clone() for x in m.past if x.at >= from]
+    Sums { all: if past.is_empty() { .None } else { .Some(core.usual(past)) }, saved: core.cents_saved(past, from), days: core.by_day(past, from, m.days), kinds: core.by_job(past, from) }
 }
 
 pub fn Model.job(m: Model, id: u64) -> Option<core.Job> {
     if m.opened is .Some(j) { if j.id == id { return .Some(j.clone()) } }
     for j in m.jobs() { if j.id == id { return .Some(j.clone()) } }
+    if m.found is .Some(f) { for j in f.jobs { if j.id == id { return .Some(j.clone()) } } }
     .None
 }
 
@@ -204,7 +247,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Battery => { m.cfg.on_battery = !m.cfg.on_battery; m.todo.push(.Save) }
         .Look(look) => { m.cfg.look = look; m.todo.push(.Save) }
-        .Days(days) => m.days = days
+        .Days(days) => { m.days = days; m.sums = .Some(sums(m)) }
         .Awake => { m.cfg.awake = !m.cfg.awake; m.todo.push(.Save) }
         .CopyLabel => { m.copied = true; m.todo.push(.Copy(RUNS_ON)) }
         .NewToken => m.todo.push(.Visit(TOKEN_PAGE))

@@ -6,6 +6,7 @@ namespace stoker
 /// `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times` or `wheel=points`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
+    ready(mut m)
     let wide: f32 = if args.contains("narrow") { 780.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
     let tall: f32 = if args.contains("tall") { 1100.0 } else if args.contains("short") { 480.0 } else { TALL }
     let sh = ui.Window.open(wide, tall, "Stoker", if m.light() { .Light } else { .Dark }, .Headless {})
@@ -24,6 +25,7 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
         w.input(mut m, .Move { x, y })
         w.input(mut m, .Down { x, y })
         w.input(mut m, .Up { x, y })
+        ready(mut m)
         w.input(mut m, .Move { x: 1.0, y: 1.0 })
         at += 400_000_000
         w.input(mut m, .Tick { now_ns: at })
@@ -103,6 +105,13 @@ fn sample_past() -> Vec<core.Past> {
         past.push(core.Past { id: i, repo: if i % 5 == 0 { DEPOT } else { SHOP }, name: name.clone(), outcome, at: SAMPLE_NOW - day.to_i64() * 86400 - 900, waited: (i % 4).to_i64() + 1, took: took + (i % 17).to_i64(), memory_mb: memory + i % 13 * 20 })
     }
     past
+}
+
+/// What the window would have read for the open page.
+fn ready(mut m: Model) {
+    let (repo, only_failed) = m.wanted()
+    m.found = .Some(Found { jobs: [j.clone() for j in m.recent if j.repo == repo || only_failed && j.outcome == .Failed], repo, only_failed })
+    m.sums = .Some(sums(m))
 }
 
 fn sample(args: Vec<str>) -> Model {

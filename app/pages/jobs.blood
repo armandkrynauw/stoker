@@ -1,14 +1,14 @@
-/// Every job that Stoker remembers.
+/// The newest jobs, or the newest that failed.
 namespace stoker
 
 fn jobs_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
-    let jobs = [j.clone() for j in m.jobs() if !m.only_failed || j.outcome == .Failed]
     frame(mut v, "jobs", "Jobs", .None, p, { mut v =>
         choices_row(mut v, "which", p) { mut v =>
             choice(mut v, "all", "All", !m.only_failed, p, .OnlyFailed(false))
             choice(mut v, "failed", "Failed", m.only_failed, p, .OnlyFailed(true))
         }
     }) { mut v =>
+        let .Some(jobs) = m.listed() else { return }
         if jobs.is_empty() { say(mut v, "none", if m.only_failed { "No job has failed." } else { "Jobs appear here when GitHub sends them." }, 13.0, REG, p.soft) }
         else { job_list(m, jobs, "", p, mut v) }
     }
