@@ -15,7 +15,6 @@ fn setup_page(m: Model, repo: str, p: Pal, mut v: ui.View<Msg>) {
                     primary(mut v, "new", "Create token on GitHub", p, .NewToken)
                     press(mut v, "paste", "Paste token", p, .PasteToken)
                 }
-                if !m.note.is_empty() { say(mut v, "note", m.note, 13.0, REG, p.red) }
             }
         }
         stage(mut v, 2, if chosen { repo } else { "Choose a repository" }, chosen, connected, p) { mut v => if connected && !chosen { choices(m, p, mut v) } }
@@ -80,6 +79,6 @@ fn choices(m: Model, p: Pal, mut v: ui.View<Msg>) {
     }
     v.row("reach", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         line(mut v, "q", "A repository that is missing here needs access in the token's settings.", 12.5, REG, p.soft)
-        press(mut v, "fix", "Open token settings", p, .Visit("https://github.com/settings/personal-access-tokens"))
+        press(mut v, "fix", "Open token settings", p, .Visit(TOKENS_PAGE))
     }
 }

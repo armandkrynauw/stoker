@@ -29,7 +29,13 @@ fn body(m: Model, p: Pal, mut v: ui.View<Msg>) {
         v.key(.Char(','), ui.Mods { cmd: true }, .Go(.Settings(.General)))
         sidebar(m, p, mut v)
         v.col("inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: INSET, right: INSET, bottom: INSET } }) { mut v =>
-            v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), border: .Some(p.line), border_w: 1.0, radius: 12.0, clip_children: true }), w: .Fill, h: .Fill }) { mut v => page(m, p, mut v) }
+            v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), border: .Some(p.line), border_w: 1.0, radius: 12.0, clip_children: true }), w: .Fill, h: .Fill }) { mut v =>
+                page(m, p, mut v)
+                if !m.note.is_empty() {
+                    v.rect("over", ui.Box { style: v.style(ui.Style { bg: .Some(p.line) }), w: .Fill, h: .Fixed(1.0) })
+                    v.row("note", ui.Box { h: .Hug, pad: ui.Insets.xy(PAD, 12.0) }) { mut v => whole(mut v, "t", m.note, 13.0, REG, p.red) }
+                }
+            }
         }
     }
 }
@@ -121,15 +127,11 @@ fn nav(key: str, icon: str, name: str, on: bool, note: str, note_ink: ui.Color, 
 
 /// The one thing that keeps jobs from running, if there is one, with what helps. Answers whether there is.
 fn notice(m: Model, p: Pal, mut v: ui.View<Msg>) -> bool {
-    let (title, text) = if m.asleep() { ("Stoker's helper stopped", "Open Stoker again to start it.") }
-        else if m.cfg.paused { ("Paused", "Running jobs will finish.") }
-        else if !m.st.problem.is_empty() { ("Something went wrong", m.st.problem.clone()) }
-        else if !m.st.hold.is_empty() { (m.st.hold.clone(), "New jobs wait until this changes.") }
-        else { return false }
+    let .Some(t) = m.trouble() else { return false }
     v.col("notice", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, pad: ui.Insets.all(12.0) }), h: .Hug, gap: 3.0 }) { mut v =>
-        say(mut v, "title", title, 12.5, SEMI, p.text)
-        say(mut v, "text", text, 12.0, REG, p.soft)
-        if m.cfg.paused && !m.asleep() { v.row("do", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v => press(mut v, "resume", "Resume", p, .Pause) } }
+        say(mut v, "title", t.title, 12.5, SEMI, p.text)
+        say(mut v, "text", t.text, 12.0, REG, p.soft)
+        if t.fix is .Some((name, msg)) { v.row("do", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v => press(mut v, "fix", name, p, msg.clone()) } }
     }
     v.spacer("under", .Fill, .Fixed(6.0))
     true

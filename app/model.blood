@@ -110,6 +110,7 @@ pub fn Limit.read(l: Limit, c: core.Config, repo: str) -> u64 {
     match l { .Max => c.max, .Ready => r.ready, .Cpus => r.cpus, .Memory => r.memory_gb }
 }
 
+pub const TOKENS_PAGE: str = "https://github.com/settings/personal-access-tokens"
 fn write_limit(l: Limit, mut c: core.Config, repo: str, n: u64) {
     if l == .Max { c.max = n; return }
     for r in mut c.repos {
