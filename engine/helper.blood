@@ -16,12 +16,22 @@ struct Memory {
     reached_at: i64 = 0
     version_at: i64 = 0
     version: str = ""
-    /// After a failed start, no new one before this moment.
-    retry_at: i64 = 0
+    /// Repositories that had trouble, and when a runner may start for each again.
+    resting: Vec<(str, i64)> = []
     /// When a runner last stopped by itself without a job.
     failed_at: i64 = 0
     /// Where to look for the result of jobs whose runner is gone.
     unsettled: Vec<core.Job> = []
+}
+
+fn rest(mut m: Memory, repo: str, seconds: i64) needs { std.sys.Clock } {
+    m.resting.retain { r => r.0 != repo }
+    m.resting.push((repo.clone(), now() + seconds))
+}
+
+fn rests(m: Memory, repo: str) -> bool needs { std.sys.Clock } {
+    let at = now()
+    m.resting.any { r => r.0 == repo && r.1 > at }
 }
 
 pub fn help() -> u8 needs { World, ui.desktop.CredentialHost } {
@@ -77,19 +87,19 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, ui.desktop.Creden
         s.runners.retain { r => r.phase != .Ready }
         return
     }
+    try { if now() - m.reached_at > 300 { learn(c, mut s, t)?; m.reached_at = now() } } catch { Trouble { said } => s.problem = said.clone() }
     try {
-        if now() - m.reached_at > 300 { learn(c, mut s, t)?; m.reached_at = now() }
         reconcile(mut s, mut m, t)
-        watch(c, mut s, mut m, t)?
+        watch(c, mut s, mut m, t)
         for r in mut s.runners { probe(mut r) }
         finish(mut s, mut m, t)
         settle(mut s, mut m, t)
         s.hold = hold_reason(c)
         if s.hold == LOW_DISK { for r in c.repos { std.sys.Fs.remove(kept_path(r.name)) ?? () } }
         let starts: Vec<core.Repo> = []
-        for step in core.plan(c, s.runners, startable(c, s), s.hold.is_empty() && now() >= m.retry_at, now()) {
+        for step in core.plan(c, s.runners, startable(s, m), s.hold.is_empty(), now()) {
             match step {
-                .Start { repo } => if built(s, repo) { if c.find(repo) is .Some(r) { starts.push(r.clone()) } }
+                .Start { repo } => if built(s, repo) && !rests(m, repo) { if c.find(repo) is .Some(r) { starts.push(r.clone()) } }
                 .Retire { name } => retire(name, mut s, t)
             }
         }
@@ -108,11 +118,7 @@ fn learn(c: core.Config, mut s: core.State, t: str) needs { World } fails { Trou
     s.downloads_mb = size_mb("${home()}/cache") + size_mb("${home()}/base") + size_mb("${home()}/kept")
 }
 
-fn startable(_c: core.Config, s: core.State) -> Vec<core.Job> {
-    let jobs: Vec<core.Job> = []
-    for j in s.waiting { if built(s, j.repo) { jobs.push(j.clone()) } }
-    jobs
-}
+fn startable(s: core.State, m: Memory) -> Vec<core.Job> needs { std.sys.Clock } { [j.clone() for j in s.waiting if built(s, j.repo) && !rests(m, j.repo)] }
 
 fn built(s: core.State, repo: str) -> bool {
     for i in s.images { if i.repo == repo && !i.version.is_empty() && i.at > 0 && i.build != .Missing && i.build != .Failed { return i.build == .Ready } }
@@ -157,7 +163,7 @@ fn build_apart(repo: str) needs { World } {
 fn obey(o: core.Order, mut s: core.State, mut m: Memory) needs { World } {
     match o.verb {
         .Rebuild => { std.sys.Fs.remove(kept_path(o.name)) ?? (); build_apart(o.name) }
-        .Refresh => { m.reached_at = 0; m.retry_at = 0 }
+        .Refresh => { m.reached_at = 0; m.resting = [] }
         .LookForUpdate => s.update.at = 0
         .InstallUpdate => s.update = install_update(s.update)
         .Stop => for r in mut s.runners {
@@ -184,11 +190,20 @@ fn reconcile(mut s: core.State, mut m: Memory, t: str) needs { World } {
     for o in ours { if o.name.starts_with(RUNS) && !s.runners.any({ r => r.name == o.name }) { delete_machine(o.name) } }
 }
 
-/// Learns which jobs wait and which runner has which job.
-fn watch(c: core.Config, mut s: core.State, mut _m: Memory, t: str) needs { World } fails { Trouble } {
+/// Learns which jobs wait and which runner has which job. A repository that GitHub does not answer for keeps what
+/// was known, and does not hold up the others.
+fn watch(c: core.Config, mut s: core.State, mut m: Memory, t: str) needs { World } {
     let waiting: Vec<core.Job> = []
     for r in c.repos {
-        for pair in jobs_open(r.name, t)? {
+        let open = try { jobs_open(r.name, t)? } catch {
+            Trouble { said } => {
+                s.problem = "Could not read ${r.name}. $said"
+                rest(mut m, r.name, 20)
+                for j in s.waiting { if j.repo == r.name { waiting.push(j.clone()) } }
+                []
+            }
+        }
+        for pair in open {
             let (j, who) = pair
             if j.outcome == .Waiting { waiting.push(j.clone()); continue }
             if j.outcome != .Running { continue }
@@ -256,7 +271,7 @@ fn finish(mut s: core.State, mut m: Memory, t: str) needs { World } {
         } else {
             unregister(r.repo, r.github, t) ?? ()
             // Without a pause, a runner that cannot work would be replaced for ever.
-            m.retry_at = now() + 60
+            rest(mut m, r.repo, 60)
             m.failed_at = now()
         }
         delete_machine(r.name)
@@ -329,7 +344,7 @@ fn start(repos: Vec<core.Repo>, mut s: core.State, mut m: Memory, t: str) needs 
         if up { continue }
         delete_machine(name)
         s.runners.retain { r => r.name != name }
-        m.retry_at = now() + 30
+        rest(mut m, repos[i].name, 30)
     }
     if !why.is_empty() { fail trouble("Could not start a runner. $why") }
 }
