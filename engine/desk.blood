@@ -15,6 +15,14 @@ pub fn edit_script(repo: str) needs { World } {
     let _ = run("/usr/bin/open", ["-t", path]) ?? ""
 }
 
+/// Opens a shell in a runner's machine, in whichever app opens `.command` files.
+pub fn open_terminal(name: str) needs { World } {
+    let path = "${machine_dir(name)}/Terminal.command"
+    std.sys.write_text(path, SHELL.replace("ASK", base64(LOGIN))) ?? ()
+    let _ = run("/bin/chmod", ["+x", path.clone()]) ?? ""
+    let _ = run("/usr/bin/open", [path]) ?? ""
+}
+
 /// The last lines of a log, without the colours that programs put in for a terminal.
 pub fn log_end(name: str, most: u64) -> Vec<str> needs { World } {
     let path = log_path(name)

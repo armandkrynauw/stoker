@@ -6,6 +6,7 @@ const INSET: f32 = 8.0
 const BAR: f32 = 48.0
 const COLUMN: f32 = 760.0
 const PAD: f32 = 24.0
+const NAV_H: f32 = 32.0
 
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let p = palette(m.light())
@@ -16,11 +17,25 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         }
         return
     }
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        body(m, p, mut v)
+        if m.finding { finder(m, p, mut v) }
+    }
+}
+
+fn body(m: Model, p: Pal, mut v: ui.View<Msg>) {
     v.row("root", ui.Box { style: v.style(ui.Style { bg: .Some(p.back), color: .Some(p.text) }), w: .Fill, h: .Fill }) { mut v =>
+        v.key(.Char('k'), ui.Mods { cmd: true }, .Find(true))
         v.key(.Char(','), ui.Mods { cmd: true }, .Go(.Settings(.General)))
         sidebar(m, p, mut v)
         v.col("inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: INSET, right: INSET, bottom: INSET } }) { mut v =>
-            v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), border: .Some(p.line), border_w: 1.0, radius: 12.0, clip_children: true }), w: .Fill, h: .Fill }) { mut v => page(m, p, mut v) }
+            v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), border: .Some(p.line), border_w: 1.0, radius: 12.0, clip_children: true }), w: .Fill, h: .Fill }) { mut v =>
+                page(m, p, mut v)
+                if !m.note.is_empty() {
+                    v.rect("over", ui.Box { style: v.style(ui.Style { bg: .Some(p.line) }), w: .Fill, h: .Fixed(1.0) })
+                    v.row("note", ui.Box { h: .Hug, pad: ui.Insets.xy(PAD, 12.0) }) { mut v => whole(mut v, "t", m.note, 13.0, REG, p.red) }
+                }
+            }
         }
     }
 }
@@ -42,15 +57,15 @@ fn inner(mut v: ui.View<Msg>) -> f32 { std.num.min(COLUMN, v.width() - SIDE - IN
 
 /// A title with its actions, over a scrolling column that stays readable in a wide window.
 fn frame(mut v: ui.View<Msg>, key: str, title: str, back: Option<Page>, p: Pal, actions: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
-    v.row("bar", ui.Box { h: .Fixed(BAR), gap: 8.0, align: .Center, pad: ui.Insets { left: if back is .Some(_) { PAD - 10.0 } else { PAD }, top: 0.0, right: PAD, bottom: 0.0 } }) { mut v =>
+    v.row("bar", ui.Box { h: .Hug, min_h: BAR, gap: 8.0, align: .Center, pad: ui.Insets { left: if back is .Some(_) { PAD - 10.0 } else { PAD }, top: 9.0, right: PAD, bottom: 9.0 } }) { mut v =>
         if back is .Some(to) {
-            v.row("back", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), hover_bg: .Some(p.raised), radius: 7.0 }), w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+            v.row("back", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), hover_bg: .Some(p.raised), radius: 7.0, focus_for: v.scope_id().child("back") }), w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
                 v.on_click(.Go(to.clone()))
                 v.describe(0, "Back")
                 glyph(mut v, "i", "chevron.left", 12.0, p.soft)
             }
         }
-        line(mut v, "title", title, 15.0, SEMI, p.text)
+        whole(mut v, "title", title, 15.0, SEMI, p.text)
         actions(mut v)
     }
     v.rect("under", ui.Box { style: v.style(ui.Style { bg: .Some(p.line) }), w: .Fill, h: .Fixed(1.0) })
@@ -62,52 +77,64 @@ fn frame(mut v: ui.View<Msg>, key: str, title: str, back: Option<Page>, p: Pal, 
 
 fn sidebar(m: Model, p: Pal, mut v: ui.View<Msg>) {
     v.col("side", ui.Box { w: .Fixed(SIDE), h: .Fill, gap: 2.0, pad: ui.Insets { left: INSET, top: 46.0, right: INSET, bottom: INSET } }) { mut v =>
-        if m.page is .Settings(_) { settings_menu(m, p, mut v); return }
         if m.st.token && !m.cfg.repos.is_empty() {
             let busy = 0u64
             for r in m.st.runners { if r.job is .Some(_) { busy += 1 } }
-            nav(m, "runners", "flame", "Runners", .Runners, if busy > 0 { "$busy" } else { "" }, p.soft, p, mut v)
-            nav(m, "jobs", "list.bullet", "Jobs", .Jobs, "", p.soft, p, mut v)
-            nav(m, "statistics", "chart.bar", "Statistics", .Statistics, "", p.soft, p, mut v)
+            nav("find", "magnifyingglass", "Search", false, "⌘K", p.soft, p.back, p, mut v, .Find(true))
+            go(m, "runners", "flame", "Runners", .Runners, if busy > 0 { "$busy" } else { "" }, p.soft, p, mut v)
+            go(m, "jobs", "list.bullet", "Jobs", .Jobs, "", p.soft, p, mut v)
+            go(m, "statistics", "chart.bar", "Statistics", .Statistics, "", p.soft, p, mut v)
             v.spacer("gap", .Fill, .Fixed(16.0))
             v.row("label", ui.Box { h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", "Repositories", 12.0, MED, p.soft) }
-            for r in m.cfg.repos {
-                let (note, ink) = match m.st.image(r.name).build { .Building => ("Preparing", p.soft), .Failed => ("Failed", p.red), _ => ("", p.soft) }
-                nav(m, "repo-${r.name}", "shippingbox", core.short(r.name), .Repo(r.name.clone()), note, ink, p, mut v)
+            // Only this list gives way when the window is low, so the rest of the menu always stays.
+            v.col("repos", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+                v.scroll("list", ui.Box { h: .Fill, max_h: m.cfg.repos.len().to_f32() * (NAV_H + 2.0) - 2.0, gap: 2.0 }) { mut v =>
+                    for r in m.cfg.repos {
+                        let (note, ink) = match m.st.image(r.name).build { .Building => ("Preparing", p.soft), .Failed => ("Failed", p.red), _ => ("", p.soft) }
+                        go(m, "repo-${r.name}", "shippingbox", core.short(r.name), .Repo(r.name.clone()), note, ink, p, mut v)
+                    }
+                }
+                go(m, "add", "plus", "Add repository", .Setup(""), "", p.soft, p, mut v)
             }
-            nav(m, "add", "plus", "Add repository", .Setup(""), "", p.soft, p, mut v)
-        } else { nav(m, "setup", "flame", "Set up", .Setup(""), "", p.soft, p, mut v) }
-        v.space()
-        notice(m, p, mut v)
-        new_version(m, p, mut v)
-        nav(m, "settings", "gearshape", "Settings", .Settings(.General), "", p.soft, p, mut v)
+        } else {
+            go(m, "setup", "flame", "Set up", .Setup(""), "", p.soft, p, mut v)
+            v.space()
+        }
+        // A low window has no room for both. The new version is offered in the settings too.
+        if !notice(m, p, mut v) || v.height() >= 560.0 { new_version(m, p, mut v) }
+        go(m, "settings", "gearshape", "Settings", .Settings(.General), "", p.soft, p, mut v)
     }
 }
 
-fn nav(m: Model, key: str, icon: str, name: str, move to: Page, note: str, note_ink: ui.Color, p: Pal, mut v: ui.View<Msg>) {
-    let on = m.page == to || (to == .Jobs && m.page is .Job(_))
-    let st = v.style(ui.Style { bg: .Some(if on { p.raised } else { p.back }), hover_bg: .Some(if on { p.raised } else { p.card }), radius: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
-    v.row(key, ui.Box { style: st, h: .Fixed(32.0), gap: 9.0, align: .Center }) { mut v =>
-        v.on_click(.Go(move to))
-        glyph(mut v, "i", icon, 14.0, if on { p.text } else { p.soft })
-        line(mut v, "n", name, 13.0, MED, if on { p.text } else { p.soft })
-        if !note.is_empty() { say(mut v, "note", note, 12.0, REG, note_ink) }
+/// A page in the sidebar. A page that belongs to another one marks that one.
+fn go(m: Model, key: str, icon: str, name: str, move to: Page, note: str, note_ink: ui.Color, p: Pal, mut v: ui.View<Msg>) {
+    let on = m.page == to || (to == .Jobs && m.page is .Job(_)) || (to is .Settings(_) && m.page is .Settings(_))
+    nav(key, icon, name, on, note, note_ink, p.back, p, mut v, .Go(move to))
+}
+
+/// A row of a menu that lies on `under`.
+fn nav(key: str, icon: str, name: str, on: bool, note: str, note_ink: ui.Color, under: ui.Color, p: Pal, mut v: ui.View<Msg>, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(if on { p.raised } else { under }), hover_bg: .Some(if on { p.raised } else { p.card }), radius: 8.0, pad: ui.Insets.all(RING) })
+    v.row(key, ui.Box { style: st, h: .Fixed(NAV_H) }) { mut v =>
+        v.on_click(move msg)
+        ringed(mut v, 9.0, ui.Insets.xy(5.0, 0.0)) { mut v =>
+            glyph(mut v, "i", icon, 14.0, if on { p.text } else { p.soft })
+            line(mut v, "n", name, 13.0, MED, if on { p.text } else { p.soft })
+            if !note.is_empty() { say(mut v, "note", note, 12.0, REG, note_ink) }
+        }
     }
 }
 
-/// The one thing that keeps jobs from running, if there is one, with what helps.
-fn notice(m: Model, p: Pal, mut v: ui.View<Msg>) {
-    let (title, text) = if m.asleep() { ("Stoker's helper stopped", "Open Stoker again to start it.") }
-        else if m.cfg.paused { ("Paused", "Running jobs will finish.") }
-        else if !m.st.problem.is_empty() { ("Something went wrong", m.st.problem.clone()) }
-        else if !m.st.hold.is_empty() { (m.st.hold.clone(), "New jobs wait until this changes.") }
-        else { return }
+/// The one thing that keeps jobs from running, if there is one, with what helps. Answers whether there is.
+fn notice(m: Model, p: Pal, mut v: ui.View<Msg>) -> bool {
+    let .Some(t) = m.trouble() else { return false }
     v.col("notice", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, pad: ui.Insets.all(12.0) }), h: .Hug, gap: 3.0 }) { mut v =>
-        say(mut v, "title", title, 12.5, SEMI, p.text)
-        say(mut v, "text", text, 12.0, REG, p.soft)
-        if m.cfg.paused && !m.asleep() { v.row("do", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v => press(mut v, "resume", "Resume", p, .Pause) } }
+        say(mut v, "title", t.title, 12.5, SEMI, p.text)
+        say(mut v, "text", t.text, 12.0, REG, p.soft)
+        if t.fix is .Some((name, msg)) { v.row("do", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v => press(mut v, "fix", name, p, msg.clone()) } }
     }
     v.spacer("under", .Fill, .Fixed(6.0))
+    true
 }
 
 /// Offers a version that is downloaded and checked.

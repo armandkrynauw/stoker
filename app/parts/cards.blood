@@ -27,15 +27,17 @@ fn setting(mut v: ui.View<Msg>, key: str, name: str, about: str, p: Pal, control
 
 /// A row that is one switch, so that a click anywhere in it works.
 fn toggle(mut v: ui.View<Msg>, key: str, name: str, about: str, on: bool, p: Pal, move msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.card) })
-    v.row(key, ui.Box { style: st, h: .Hug, min_h: 54.0, gap: 16.0, align: .Center, pad: ui.Insets.xy(16.0, 9.0) }) { mut v =>
+    let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.card), pad: ui.Insets.all(RING) })
+    v.row(key, ui.Box { style: st, h: .Hug, min_h: 54.0 }) { mut v =>
         v.on_click(move msg)
         v.describe_switch(on)
-        v.col("words", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
-            line(mut v, "name", name, 13.0, MED, p.text)
-            if !about.is_empty() { say(mut v, "about", about, 12.0, REG, p.soft) }
+        ringed(mut v, 16.0, ui.Insets.xy(11.0, 4.0)) { mut v =>
+            v.col("words", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+                line(mut v, "name", name, 13.0, MED, p.text)
+                if !about.is_empty() { say(mut v, "about", about, 12.0, REG, p.soft) }
+            }
+            switch_mark(on, p, mut v)
         }
-        switch_mark(on, p, mut v)
     }
 }
 
@@ -44,7 +46,7 @@ fn code(mut v: ui.View<Msg>, lines: Vec<str>, p: Pal) {
     v.col("code", ui.Box { h: .Hug, gap: 1.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
         for i in 0..lines.len() {
             let st = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MONO), color: .Some(p.soft) })
-            v.row_ix(i, ui.Box { h: .Fixed(17.0) }) { mut v => v.text_box("t", lines[i], .Fill, .Fixed(17.0), st) }
+            v.row_ix(i, ui.Box { h: .Hug, min_h: 17.0 }) { mut v => v.text_box("t", lines[i], .Fill, .Hug, st) }
         }
     }
 }

@@ -14,6 +14,11 @@ fn line(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui
     v.text_box(key, text, .Fill, .Fixed(size * 1.45), v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) }))
 }
 
+/// All of a text, on as many lines as it needs.
+fn whole(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) }))
+}
+
 /// Text that ends at the right edge of a column.
 fn right(mut v: ui.View<Msg>, key: str, text: str, w: f32, color: ui.Color) {
     v.text_box(key, text, .Fixed(w), .Hug, v.style(ui.Style { font: ui.Font.sized(12.5, REG), color: .Some(color), text_align: .Some(.Right) }))

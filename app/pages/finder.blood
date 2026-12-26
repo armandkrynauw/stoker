@@ -1,0 +1,66 @@
+/// The list of commands over the window, opened with Command K.
+namespace stoker
+
+/// The most rows that show at once. The last one is cut in half, as a sign that there are more.
+const FOUND: f32 = 8.5
+const FOUND_ROW: f32 = 38.0
+const FOUND_PAD: f32 = 6.0
+const ASK_H: f32 = 50.0
+const ABOVE: f32 = 96.0
+
+/// The field's place in the window, for moving the keyboard to it.
+fn finder_field() -> ui.Id { ui.Id.root().child("window").child("finder").child("center").child("panel").child("ask").child("field") }
+
+fn finder(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let room = (v.height() - ABOVE - ASK_H - PAD) / FOUND_ROW
+    let view = std.num.min(FOUND, std.f32.floor(room - 0.5) + 0.5) * FOUND_ROW
+    v.stack("finder", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if m.light() { 0.18 } else { 0.4 })) }), w: .Fill, h: .Fill }) { mut v =>
+        v.rect("behind", ui.Box { style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }), w: .Fill, h: .Fill })
+        v.on_click(.Find(false))
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: PAD, top: ABOVE, right: PAD, bottom: 0.0 } }) { mut v =>
+            v.col("panel", ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: true, clip_children: true, bg: .Some(p.card), border: .Some(p.line), border_w: 1.0, radius: 12.0 }), w: .Fixed(560.0), h: .Hug }) { mut v =>
+                v.describe_dialog()
+                let st = v.style(ui.Style { font: ui.Font.sized(15.0, REG), color: .Some(if m.typed.is_empty() { p.soft } else { p.text }), caret_ink: .Some(p.text), bg: .Some(p.card), pad: ui.Insets.all(0.0) })
+                v.row("ask", ui.Box { h: .Fixed(ASK_H), gap: 11.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+                    glyph(mut v, "i", "magnifyingglass", 14.0, p.soft)
+                    v.field("field", "Search pages, actions and jobs", m.typed, ui.FieldSpec { h: .Fixed(22.0), style: st }) { move s => Msg.Type(move s) }
+                    v.on_key(.Escape, ui.Mods {}, .Find(false))
+                    v.on_key(.Down, ui.Mods {}, .Step { down: true, view })
+                    v.on_key(.Up, ui.Mods {}, .Step { down: false, view })
+                    v.on_key(.Enter, ui.Mods {}, .Choose(m.picked))
+                }
+                v.key(.Escape, ui.Mods {}, .Find(false))
+                v.rect("under", ui.Box { style: v.style(ui.Style { bg: .Some(p.line) }), w: .Fill, h: .Fixed(1.0) })
+                found(m, view, p, mut v)
+            }
+        }
+    }
+}
+
+/// Always as high as a full list, so that nothing moves while one types.
+fn found(m: Model, view: f32, p: Pal, mut v: ui.View<Msg>) {
+    let all = m.commands()
+    let most = std.num.max(0.0, all.len().to_f32() * FOUND_ROW + FOUND_PAD - view)
+    let above = std.num.min(m.rolled, most)
+    let from = (above / FOUND_ROW).to_u64()
+    let to = std.num.min(all.len(), from + FOUND.to_u64() + 2)
+    v.col("found", ui.Box { h: .Fixed(view + FOUND_PAD), pad: ui.Insets { left: FOUND_PAD, top: FOUND_PAD, right: FOUND_PAD, bottom: 0.0 } }) { mut v =>
+        if all.is_empty() { v.row("none", ui.Box { h: .Fixed(FOUND_ROW), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => say(mut v, "t", "Nothing has this name.", 13.0, REG, p.soft) } }
+        v.list("rows", ui.Box { h: .Fill }, ui.ListAt { first: from, end: to, anchor: from, top: from.to_f32() * FOUND_ROW - above, sticky: .None, count: all.len() }) { mut v =>
+            for i in from..to {
+                let c = all[i]
+                let on = i == m.picked
+                v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(if on { p.raised } else { p.card }), hover_bg: .Some(p.raised), radius: 8.0, pad: ui.Insets.all(RING) }), h: .Fixed(FOUND_ROW) }) { mut v =>
+                    v.on_click(.Choose(i))
+                    ringed(mut v, 11.0, ui.Insets.xy(7.0, 0.0)) { mut v =>
+                        glyph(mut v, "i", c.icon, 14.0, if on { p.text } else { p.soft })
+                        line(mut v, "n", c.name, 13.0, MED, p.text)
+                        if !c.about.is_empty() { say(mut v, "about", c.about, 12.5, REG, p.soft) }
+                    }
+                }
+                v.on_input { move e => if e.kind is .Wheel { dy } { .Send(.Roll(std.num.clamp(above + dy, 0.0, most))) } else { .Pass } }
+            }
+        }
+    }
+}

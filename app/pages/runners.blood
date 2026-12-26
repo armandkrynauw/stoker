@@ -65,7 +65,7 @@ fn runner_place(m: Model, place: u64, w: f32, p: Pal, mut v: ui.View<Msg>) {
 }
 
 fn busy_runner(m: Model, r: core.Runner, j: core.Job, w: f32, p: Pal, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), radius: 12.0, clip_children: true })
+    let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), radius: 12.0, clip_children: true, focus_for: v.scope_id().child("busy") })
     v.col("busy", ui.Box { style: st, w: .Fill, h: .Fill }) { mut v =>
         v.on_click(.Go(.Job(j.id)))
         v.col("words", ui.Box { h: .Hug, gap: 1.0, pad: ui.Insets { left: 14.0, top: 12.0, right: 14.0, bottom: 0.0 } }) { mut v =>
@@ -88,10 +88,10 @@ fn runner_rows(m: Model, places: u64, p: Pal, mut v: ui.View<Msg>) {
     let (busy, ready, starting): (u64, u64, u64) = (0, 0, 0)
     for r in m.st.runners { if r.job is .Some(_) { busy += 1 } else if r.phase == .Ready { ready += 1 } else { starting += 1 } }
     v.row("totals", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-        total(mut v, "busy", "Running", "$busy", "", p.text, p)
-        total(mut v, "ready", "Ready", "$ready", "", p.text, p)
-        total(mut v, "starting", "Starting", "$starting", "", p.text, p)
-        total(mut v, "free", "Free places", "${places - m.st.runners.len()}", "", p.text, p)
+        total(mut v, "busy", "Running", "$busy", "", p)
+        total(mut v, "ready", "Ready", "$ready", "", p)
+        total(mut v, "starting", "Starting", "$starting", "", p)
+        total(mut v, "free", "Free places", "${places - m.st.runners.len()}", "", p)
     }
     if busy == 0 { return }
     v.col("rows", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }) }) { mut v =>
@@ -102,22 +102,23 @@ fn runner_rows(m: Model, places: u64, p: Pal, mut v: ui.View<Msg>) {
 }
 
 fn runner_row(m: Model, r: core.Runner, j: core.Job, p: Pal, mut v: ui.View<Msg>) {
-    v.row(r.name, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.xy(16.0, 0.0) }), h: .Fixed(40.0), gap: 12.0, align: .Center }) { mut v =>
+    v.row(r.name, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) }), h: .Hug, min_h: ROW_H }) { mut v =>
         v.on_click(.Go(.Job(j.id)))
-        v.col("n", ui.Box { w: .Fixed(110.0), h: .Hug }) { mut v => line(mut v, "t", j.name, 13.0, MED, p.text) }
-        line(mut v, "where", place(m, j, ""), 12.5, REG, p.soft)
-        v.col("s", ui.Box { w: .Fixed(140.0), h: .Hug }) { mut v => line(mut v, "t", if r.phase == .Cancelling { "Cancelling" } else { current(j) }, 12.5, REG, p.text) }
-        area(mut v, "cpu", 72.0, 22.0, [l.cpu for l in j.load], 100, p.fire)
-        right(mut v, "time", core.span(m.now - r.since), 56.0, p.text)
-        glyph(mut v, "go", "chevron.right", 9.0, p.soft)
+        ringed(mut v, 12.0, ui.Insets.xy(11.0, 5.0)) { mut v =>
+            whole(mut v, "n", j.name, 13.0, MED, p.text)
+            line(mut v, "where", place(m, j, ""), 12.5, REG, p.soft)
+            line(mut v, "s", if r.phase == .Cancelling { "Cancelling" } else { current(j) }, 12.5, REG, p.text)
+            if v.width() >= 900.0 { area(mut v, "cpu", 72.0, 22.0, [l.cpu for l in j.load], 100, p.fire) }
+            right(mut v, "time", core.span(m.now - r.since), 56.0, p.text)
+            glyph(mut v, "go", "chevron.right", 9.0, p.soft)
+        }
     }
 }
 
 /// The step that runs now.
 fn current(j: core.Job) -> str {
-    let last = "Starting the job"
     for s in j.steps { if s.outcome == .Running { return s.name.clone() } }
-    last
+    "Starting the job"
 }
 
 fn idle_runner(m: Model, r: core.Runner, p: Pal, mut v: ui.View<Msg>) {

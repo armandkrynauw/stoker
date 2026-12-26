@@ -35,9 +35,9 @@ pub fn keep_job(j: core.Job) needs { sql.Db } fails { sql.Error } {
     })?
 }
 
-/// The jobs that finished last, without their steps and samples.
-pub fn recent_jobs(count: u64) -> Vec<core.Job> needs { sql.Db } fails { sql.Error } {
-    [job_of(r) for r in sql"select * from jobs order by started_at desc, id desc limit $count".query_as<JobRow>()?]
+/// The jobs that finished last, without their steps and samples: of one repository, or of all when `repo` is empty.
+pub fn recent_jobs(count: u64, repo: str = "", only_failed: bool = false) -> Vec<core.Job> needs { sql.Db } fails { sql.Error } {
+    [job_of(r) for r in sql"select * from jobs where ($repo = '' or repository = $repo) and (not $only_failed or outcome = 'failed') order by started_at desc, id desc limit $count".query_as<JobRow>()?]
 }
 
 /// One job with its steps and samples.
