@@ -42,3 +42,11 @@ The helper asks GitHub for the newest release once an hour. It downloads a later
 3. The engine copies the repository's image, which takes no space until something is written, and starts a machine from the copy.
 4. The machine registers with GitHub for one job. While it runs, the helper reads its CPU, memory and log.
 5. When the runner ends, the machine is deleted.
+
+## Downloads that are kept
+
+`kept/` has one disk for each repository. Every machine gets a copy of it as a second disk, with the folders of package managers and the runner's work folder on it, so that packages are linked instead of copied. The scripts `LIGHT` and `KEEP` in `engine/scripts.blood` list the folders.
+
+After a job, its copy replaces the kept disk only if the job passed on the default branch and was started by a push, a schedule or by hand. GitHub says so, not the machine. A pull request therefore uses what is kept but cannot change it for others. When several jobs end together the first one counts, and the others add theirs on a later run.
+
+A kept disk starts again from nothing past 6 GB. It is deleted with its repository, when the image is prepared again by hand, and when the Mac runs low on disk space.

@@ -14,6 +14,25 @@ struct Machine { name: str, alive: bool }
 fn machine_dir(name: str) -> str needs { std.sys.Env } { "${home()}/machines/$name" }
 fn disks_dir(repo: str) -> str needs { std.sys.Env } { "${home()}/disks/${core.slug(repo)}" }
 
+/// The disk with a repository's downloads. Each machine gets a copy of its own, so a job cannot change it.
+fn kept_path(repo: str) -> str needs { std.sys.Env } { "${home()}/kept/${core.slug(repo)}" }
+
+/// Gives a machine that is still off its copy of the kept downloads, or an empty disk. Answers which version it got.
+fn lend(name: str, repo: str) -> i64 needs { World } fails { Trouble } {
+    let version = changed_at(kept_path(repo))
+    let _ = run("/bin/sh", ["-c", "cp -c \"$$0\" \"$$1\" 2>/dev/null || truncate -s 40g \"$$1\"", kept_path(repo), "${machine_dir(name)}/cache"])?
+    version
+}
+
+/// Makes a finished machine's downloads the ones that later machines start with, unless another job did so
+/// since this one started: its additions then come with the next run, and none are lost in turns.
+fn keep(name: str, repo: str, version: i64) needs { World } fails { Trouble } {
+    if changed_at(kept_path(repo)) != version { return }
+    if inside(name, KEEP, [], "", 60)? != "changed" { return }
+    if !turn_off(name) { return }
+    let _ = run("/bin/mv", ["-f", "${machine_dir(name)}/cache", kept_path(repo)])?
+}
+
 /// Runs one machine until it shuts down. Arguments: its name, place, CPUs and memory, and `first` for a first start.
 fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, Virtualization } {
     if args.len() < 5 { return 2u8 }
@@ -54,18 +73,21 @@ fn alive(name: str) -> bool needs { World } {
 
 /// Copies a disk without using space until something is written, and starts a machine from it.
 fn start_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, first: bool) needs { World } fails { Trouble } {
-    launch_machine(name, from, place, cpus, memory_gb, first)?
+    let _ = launch_machine(name, from, place, cpus, memory_gb, first)?
     await_machine(name)?
 }
 
-/// Starts it without waiting, so that several machines can start side by side.
-fn launch_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, first: bool) needs { World } fails { Trouble } {
+/// Starts it without waiting, so that several machines can start side by side. With a `repo`, the machine also gets
+/// that repository's kept downloads, and the answer is their version.
+fn launch_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, first: bool, repo: str = "") -> i64 needs { World } fails { Trouble } {
     delete_machine(name)
     let dir = machine_dir(name)
     let _ = run("/bin/mkdir", ["-p", dir.clone()])?
     let _ = run("/bin/cp", ["-c", "$from/disk", "$from/kernel", dir.clone()])?
     if first { let _ = run("/bin/cp", ["-c", "$from/seed.iso", dir.clone()])? }
+    let version = if repo.is_empty() { 0i64 } else { lend(name, repo)? }
     let _ = run("/bin/sh", ["-c", "nohup \"$$@\" > \"$$0/host.log\" 2>&1 &", dir.clone(), self_path(), "machine", name.clone(), "$place", "$cpus", "$memory_gb", if first { "first" } else { "again" }])?
+    version
 }
 
 fn await_machine(name: str) needs { World } fails { Trouble } {
@@ -81,13 +103,16 @@ fn await_machine(name: str) needs { World } fails { Trouble } {
 fn self_path() -> str needs { std.os.Libc } { std.os.self_path() ?? "" }
 
 fn delete_machine(name: str) needs { World } {
-    let dir = machine_dir(name)
-    if alive(name) {
-        let pid = std.num.parse_u64((std.sys.Fs.read_text("$dir/held") ?? "").trim()) ?? 0
-        if pid > 1 { let _ = run("/bin/kill", ["-9", "$pid"]) ?? "" }
-        wait_until_off(name, 10)
-    }
-    std.sys.Fs.remove_tree(dir) ?? ()
+    let _ = turn_off(name)
+    std.sys.Fs.remove_tree(machine_dir(name)) ?? ()
+}
+
+/// Whether the machine is off now.
+fn turn_off(name: str) -> bool needs { World } {
+    if !alive(name) { return true }
+    let pid = std.num.parse_u64((std.sys.Fs.read_text("${machine_dir(name)}/held") ?? "").trim()) ?? 0
+    if pid > 1 { let _ = run("/bin/kill", ["-9", "$pid"]) ?? "" }
+    wait_until_off(name, 10)
 }
 
 /// Whether the machine was off within `seconds`.

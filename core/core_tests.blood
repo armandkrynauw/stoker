@@ -31,6 +31,17 @@ test "pausing lets ready runners go and leaves busy ones" {
     assert plan(c, [runner("x", "a/a", .Ready), runner("y", "a/a", .Busy)], [job(1, "a/a")], true, 0) == [Move.Retire { name: "x" }]
 }
 
+test "only merged code changes the kept downloads" {
+    assert may_keep("push", "main", "main")
+    assert may_keep("schedule", "main", "main")
+    assert !may_keep("push", "feature", "main")
+    // A pull request's branch, from a fork or not, can have any name.
+    assert !may_keep("pull_request", "main", "main")
+    assert !may_keep("pull_request_target", "main", "main")
+    assert !may_keep("workflow_run", "main", "main")
+    assert !may_keep("push", "", "")
+}
+
 test "a plan never passes the limit or touches a runner with a job" (seed: u64, mut random: std.Tape) {
     let names = ["a/a", "b/b", "c/c"]
     let c = Config { repos: kept(random.pick(3), random.pick(3)), max: random.pick(5), paused: random.pick(6) == 0 }
