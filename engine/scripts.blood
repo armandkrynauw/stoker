@@ -18,8 +18,11 @@ grep -h -e "[*]$name-vmlinuz-generic$" parts >> want
 test "$(wc -l < want)" -eq 2
 if cmp -s want ../base/want; then cd .. && rm -rf base-next; exit 0; fi
 echo "Downloading Ubuntu"
-curl -fsSL --retry 3 --parallel --remote-name-all "$from/$name.tar.gz" "$from/unpacked/$name-vmlinuz-generic"
+curl -fsSL --retry 3 --parallel --remote-name-all "$from/$name.tar.gz" "$from/unpacked/$name-vmlinuz-generic" & get=$!
+while sleep 2 && kill -0 $get 2> /dev/null; do echo "$(du -sm . | cut -f1) MB"; done
+wait $get
 shasum -a 256 -c want
+echo "Unpacking Ubuntu"
 tar xzf "$name.tar.gz" && mv ./*.img disk && rm "$name.tar.gz"
 gunzip -c < "$name-vmlinuz-generic" > kernel && rm "$name-vmlinuz-generic"
 truncate -s 40g disk
@@ -69,8 +72,8 @@ date -s "@$1" > /dev/null
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 cloud-init status --wait > /dev/null || true
 systemctl disable --now snapd.service snapd.socket snapd.seeded.service pollinate.service packagekit.service unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer ssh.service ssh.socket 2> /dev/null || true
-apt-get update -qq
-apt-get install -y -qq docker.io docker-compose-v2 docker-buildx git curl wget jq unzip zip xz-utils zstd rsync build-essential python3 nftables > /dev/null
+apt-get update
+apt-get install -y docker.io docker-compose-v2 docker-buildx git curl wget jq unzip zip xz-utils zstd rsync build-essential python3 nftables
 # Docker starts when something first uses it. The rest are for hardware and logins that no machine here has.
 systemctl disable --now docker.service containerd.service multipathd.service multipathd.socket ModemManager.service udisks2.service snapd.apparmor.service apport.service e2scrub_reap.service ubuntu-fan.service lvm2-monitor.service rsyslog.service keyboard-setup.service 2> /dev/null || true
 systemctl mask getty@tty1.service serial-getty@hvc0.service
@@ -80,10 +83,12 @@ echo '/swap none swap sw 0 0' >> /etc/fstab
 useradd -m -s /bin/bash -G docker runner
 echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
 mkdir -p /opt/runner && cd /opt/runner
+echo "Downloading GitHub's runner $2"
 curl -fsSL --retry 3 -o runner.tgz "https://github.com/actions/runner/releases/download/v$2/actions-runner-linux-arm64-$2.tar.gz"
 echo "$3  runner.tgz" | sha256sum -c -
 tar xzf runner.tgz && rm runner.tgz
-./bin/installdependencies.sh > /dev/null
+# It tries the names of packages that newer versions of Ubuntu have, one by one.
+./bin/installdependencies.sh 2> >(grep -v "Unable to locate package libicu" >&2)
 chown -R runner /opt/runner
 cat > /opt/runner/one-job <<'S'
 #!/bin/bash
