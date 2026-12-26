@@ -40,12 +40,12 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Python and C build too
 
 ## Good to know
 
-- **Memory:** none while idle, and up to 2 GB for each running job. You can change the limit.
-- **Start time:** a job waits a few seconds for its machine. Set **Kept ready** to skip the wait.
-- **Battery:** jobs wait until you plug in, unless you allow them.
-- **Sleep:** the Mac stays awake during jobs, unless you close the lid.
-- **Token:** stays in your Keychain.
-- **Network:** jobs reach the internet, but not your Mac or local network. A job with `sudo` can undo that, so only run code you trust.
+- **Memory.** None while idle, and up to 2 GB for each running job. You can change the limit.
+- **Start time.** A job waits a few seconds for its machine. Set **Kept ready** to skip the wait.
+- **Battery.** Jobs wait until you plug in, unless you allow them.
+- **Sleep.** The Mac stays awake during jobs, unless you close the lid.
+- **Token.** It stays in your Keychain.
+- **Network.** Jobs reach the internet, but not your Mac or local network. A job with `sudo` can undo that, so only run code you trust.
 
 ## Uninstall
 
