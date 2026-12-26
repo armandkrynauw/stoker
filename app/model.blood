@@ -49,8 +49,10 @@ pub enum Msg {
     /// Opens or closes the list of commands.
     Find(bool),
     Type(str),
-    /// Moves down or up in what was found.
-    Step(bool),
+    /// Moves down or up in what was found, of which `view` points show at once.
+    Step { down: bool, view: f32 },
+    /// Scrolls what was found, in points from its top.
+    Roll(f32),
     Choose(u64),
 }
 
@@ -93,6 +95,8 @@ pub struct Model {
     finding: bool = false
     typed: str = ""
     picked: u64 = 0
+    /// How far the list of commands is scrolled.
+    rolled: f32 = 0.0
     todo: Vec<Task> = []
 }
 
@@ -139,13 +143,16 @@ pub fn Model.home(m: Model) -> Page { if m.st.token && !m.cfg.repos.is_empty() {
 pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg == .Tick { return }
     match msg {
-        .Find(open) => { m.finding = open; m.typed = ""; m.picked = 0; if open { cmds.focus(finder_field()) }; return }
-        .Type(words) => { m.typed = words.clone(); m.picked = 0; return }
-        .Step(down) => {
+        .Find(open) => { m.finding = open; m.typed = ""; m.picked = 0; m.rolled = 0.0; if open { cmds.focus(finder_field()) }; return }
+        .Type(words) => { m.typed = words.clone(); m.picked = 0; m.rolled = 0.0; return }
+        .Step { down, view } => {
             let all = m.commands().len()
             if all > 0 { m.picked = if down { (m.picked + 1) % all } else { (m.picked + all - 1) % all } }
+            let top = m.picked.to_f32() * FOUND_ROW
+            m.rolled = std.num.clamp(m.rolled, top + FOUND_ROW - view, top)
             return
         }
+        .Roll(to) => { m.rolled = to; return }
         .Choose(i) => {
             let all = m.commands()
             if i >= all.len() { return }
@@ -160,7 +167,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     m.copied = false
     let sure = std.mem.take(mut m.sure)
     match move msg {
-        .Tick | .Find(_) | .Type(_) | .Step(_) | .Choose(_) => ()
+        .Tick | .Find(_) | .Type(_) | .Step { .. } | .Roll(_) | .Choose(_) => ()
         .Go(page) => { m.page = move page; m.search = ""; m.log = []; m.script = "" }
         .Pause => { m.cfg.paused = !m.cfg.paused; m.todo.push(.Save) }
         .Stop(name) => {
