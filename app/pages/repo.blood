@@ -28,6 +28,8 @@ fn repo_page(m: Model, name: str, p: Pal, mut v: ui.View<Msg>) {
 
 const STAGES: [(core.Stage, str); 4] = [(.Download, "Download Ubuntu and the runner"), (.Install, "Install Docker and build tools"), (.Script, "Run the setup script"), (.Finish, "Make it ready to copy")]
 
+const LOG_LINES: u64 = 10
+
 /// How the image stands, and the script that adds to it.
 fn image_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
     let i = m.st.image(repo)
@@ -42,7 +44,12 @@ fn image_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
                 }
                 if !m.log.is_empty() { rule(mut v, "r", p); code(mut v, m.log, p) }
             }
-            .Building => stages(m, i, p, mut v)
+            .Building => {
+                stages(m, i, p, mut v)
+                rule(mut v, "r", p)
+                // As high as a full log from the start, so that the page stays still while it fills.
+                v.col("log", ui.Box { h: .Fixed(LOG_LINES.to_f32() * 18.0 + 23.0) }) { mut v => code(mut v, m.log, p) }
+            }
         }
         rule(mut v, "s", p)
         let about = if m.script.is_empty() { "Installs what jobs need beyond Docker, Git and build tools." } else { "Runs as root while the image is prepared. Saving it prepares the image again." }
