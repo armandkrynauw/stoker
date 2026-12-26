@@ -8,7 +8,8 @@ fn github(method: str, path: str, body: str, token: str) -> str needs { World } 
     let args: Vec<str> = ["-sS", "-m", "15", "--config", "-", "-X", method.clone(), "-w", "\n%{http_code}", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28"]
     let kept = "${home()}/cache/${mark(path)}"
     let cached = method == "GET"
-    if cached { for a in ["--etag-compare", "$kept.tag", "--etag-save", "$kept.tag"] { args.push(a.clone()) } }
+    if cached { for a in ["--etag-save", "$kept.new"] { args.push(a.clone()) } }
+    if cached && (std.sys.Fs.exists("$kept.json") ?? false) { for a in ["--etag-compare", "$kept.tag"] { args.push(a.clone()) } }
     if !body.is_empty() { args.push("-d"); args.push(body.clone()) }
     args.push("${api()}$path")
     let said = run_secret("/usr/bin/curl", args, "header = \"Authorization: Bearer $token\"\n", 20)?
@@ -17,13 +18,18 @@ fn github(method: str, path: str, body: str, token: str) -> str needs { World } 
     let answer = said[0..cut].trim()
     if code == "304" { return std.sys.Fs.read_text("$kept.json") ?? "" }
     if !code.starts_with("2") {
-        if cached { std.sys.Fs.remove("$kept.tag") ?? () }
         fail trouble(if code == "401" { "GitHub refused the token. Replace it in Settings." }
             else if code == "429" || (code == "403" && answer.lower().contains("rate limit")) { "GitHub allows no more requests for now. Stoker keeps trying." }
             else if code == "403" || code == "404" { "The token has no access, or lacks a permission." }
             else { "GitHub answered $code" })
     }
-    if cached { std.sys.Fs.write_atomic("$kept.json", answer) ?? () }
+    // The tag goes last, and only with a whole answer: curl empties the file for one that did not change.
+    if cached {
+        try {
+            std.sys.Fs.write_atomic("$kept.json", answer)?
+            std.sys.Fs.write_atomic("$kept.tag", std.sys.Fs.read_text("$kept.new")?)?
+        } catch { _ => std.sys.Fs.remove("$kept.tag") ?? () }
+    }
     answer
 }
 
