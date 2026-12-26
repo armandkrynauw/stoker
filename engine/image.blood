@@ -9,12 +9,22 @@ fn read_image(repo: str) -> core.Image needs { std.sys.Fs, std.sys.Env } { read<
 /// Tells whether an image was made by these scripts, so a new version of Stoker makes a new image too.
 fn recipe(repo: str) -> u64 needs { std.sys.Fs, std.sys.Env } { mark("$FIRST_START$PROVISION$TIDY${setup_script(repo)}") }
 
+/// Whether a build of this repository's image runs or waits for its turn.
+fn builds(repo: str) -> bool needs { World } {
+    let lock = try { std.sys.Fs.try_lock_path(image_path(repo))? } catch { std.sys.IoError { .. } => return false }
+    if move lock is .Some(free) { free.release(); false } else { true }
+}
+
 pub fn build_image(repo: str) -> u8 needs { World } {
+    let mine = try { std.sys.Fs.lock_path_within(image_path(repo), std.time.seconds(2))? } catch { std.sys.IoError { .. } => return 1u8 }
+    defer mine.release()
     // One build at a time: they share the download, and each takes a machine's worth of memory.
     let turn = try { std.sys.Fs.lock_path("${home()}/build.lock")? } catch { std.sys.IoError { .. } => return 1u8 }
     defer turn.release()
     let script = setup_script(repo)
-    let image = core.Image { repo: repo.clone(), build: .Building, script: recipe(repo), stage_at: now(), began: now(), at: now() }
+    let made = recipe(repo)
+    let had = read_image(repo)
+    let image = core.Image { build: .Building, spare: had.spare && had.script == made, script: made, stage: .Download, stage_at: now(), began: now(), ..had }
     save(image_path(repo), image)
     let log = log_path("image-${core.slug(repo)}")
     std.sys.write_text(log, "") ?? ()
@@ -50,7 +60,7 @@ fn build(mut image: core.Image, draft: str, script: str, log: str) -> str needs 
     reach(mut image, .Finish)
     let _ = inside(draft, TIDY, [], "", 60, log)?
     if !wait_until_off(draft, 60) { fail trouble("The Linux machine did not shut down") }
-    let _ = run("/bin/sh", ["-c", "set -e; mkdir -p \"$$2\"; rm -rf \"$$1\"; cd \"$$0\"; rm -f held door seed.iso; mv \"$$0\" \"$$1\"", machine_dir(draft), disks_dir(repo), "${home()}/disks"])?
+    let _ = run("/bin/sh", ["-c", "set -e; mkdir -p \"$$2\"; cd \"$$0\"; rm -f held door seed.iso; rm -rf \"$$1.old\"; if [ -d \"$$1\" ]; then mv \"$$1\" \"$$1.old\"; fi; mv \"$$0\" \"$$1\"; rm -rf \"$$1.old\"", machine_dir(draft), disks_dir(repo), "${home()}/disks"])?
     version
 }
 
