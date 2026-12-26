@@ -103,6 +103,18 @@ test "what is saved is read back" {
     assert std.json.decode<State>(std.json.encode(s))? == s
 }
 
+fn some_name(n: [u8; 5]) -> str {
+    let signs = ["a", "b", "-", ".", "_"]
+    let name = if n[0] % 2 == 0 { "a/" } else { "a-b/" }
+    for i in 1..5u64 { name.push(signs[(n[i] % 5).to_u64()]) }
+    name
+}
+
+test "no two repositories share their files" (_seed: u64, a: [u8; 5], b: [u8; 5]) {
+    assert (some_name(a) == some_name(b)) == (slug(some_name(a)) == slug(some_name(b)))
+    assert slug("acme/my.app") != slug("acme/my-app") && slug("a-b/c") != slug("a/b-c")
+}
+
 test "only something that looks like a token is kept" {
     assert is_token("github_pat_0123456789012345678901234567890123456789")
     assert !is_token("github_pat_short")

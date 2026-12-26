@@ -14,15 +14,28 @@ pub fn prepare_database() needs { World, Kept } fails { Trouble } {
         sql.sqlite.Sqlite.pragma_exec("synchronous = FULL")?
         let at = store.version()?
         if at > store.NEWEST { fail trouble("A newer version of Stoker changed the database. Install the newest version.") }
-        if at == store.NEWEST { return }
-        if at > 0 {
+        if at > 0 && at < store.NEWEST {
             let _ = sql.sqlite.Sqlite.wal_checkpoint_mode(.Truncate)?
             let _ = std.sys.Fs.copy_file(path, "$path.before-${store.NEWEST}") ?? fail trouble("The database could not be copied before the update.")
         }
-        store.migrate()?
+        if at < store.NEWEST { store.migrate()? }
+        take_old_names()?
     } catch {
         Trouble { said } => fail trouble(said)
         e => fail trouble(database_trouble(e))
+    }
+}
+
+/// Until version 0.2 every sign in a repository's name became a hyphen, so two repositories could share their files.
+fn take_old_names() needs { World, Kept } fails { sql.Error } {
+    for r in store.config()?.repos {
+        let old = r.name.lower()
+        for sign in ["/", ".", "_"] { old = old.replace(sign, "-") }
+        let new = core.slug(r.name)
+        for (folder, end) in [("disks", ""), ("images", ".json"), ("setup", ".sh"), ("kept", "")] {
+            let to = "${home()}/$folder/$new$end"
+            if !(std.sys.Fs.exists(to) ?? true) { let _ = run("/bin/mv", ["-n", "${home()}/$folder/$old$end", to]) ?? "" }
+        }
     }
 }
 
