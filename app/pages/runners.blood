@@ -20,11 +20,11 @@ fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
                 job_list(m, first(m.st.waiting, 5), "", p, mut v)
             }
         }
-        if !m.st.recent.is_empty() {
+        if !m.recent.is_empty() {
             v.col("recent", ui.Box { gap: 10.0 }) { mut v =>
                 say(mut v, "h", "Finished", 13.0, SEMI, p.text)
-                job_list(m, first(m.st.recent, 5), "", p, mut v)
-                if m.st.recent.len() > 5 { v.row("more", ui.Box { h: .Hug }) { mut v => press(mut v, "all", "Show all jobs", p, .Go(.Jobs)) } }
+                job_list(m, first(m.recent, 5), "", p, mut v)
+                if m.recent.len() > 5 { v.row("more", ui.Box { h: .Hug }) { mut v => press(mut v, "all", "Show all jobs", p, .Go(.Jobs)) } }
             }
         }
     }

@@ -93,7 +93,11 @@ pub struct State {
     pub reachable: Vec<str> = []
     pub runners: Vec<Runner> = []
     pub waiting: Vec<Job> = []
-    pub recent: Vec<Job> = []
+    /// The job that was kept last, so the window knows when to read them again.
+    pub kept: u64 = 0
+    /// The installed version, or empty for a development copy.
+    pub version: str = ""
+    pub update: Update = Update {}
     pub images: Vec<Image> = []
     pub workflows: Vec<Workflow> = []
     /// What the shared downloads take on disk.
@@ -109,7 +113,7 @@ pub fn State.image(s: State, repo: str) -> Image {
 }
 
 @derive(std.Json, Eq, Copy)
-pub enum Verb { Stop, Rebuild, Refresh }
+pub enum Verb { Stop, Rebuild, Refresh, LookForUpdate, InstallUpdate }
 
 /// One request from the window to the helper.
 @derive(std.Json, Eq)

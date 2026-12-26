@@ -1,0 +1,44 @@
+/// Opens the database that holds everything Stoker keeps for good.
+namespace engine
+
+pub bundle Kept = { sql.Db, sql.sqlite.Sqlite }
+
+pub fn database_path() -> str needs { std.sys.Env } { "${home()}/stoker.db" }
+
+/// Brings the open database to this version's shape. The window and the helper may both start with an old one, so one waits for the other.
+pub fn prepare_database() needs { World, Kept } fails { Trouble } {
+    let path = database_path()
+    let lock = try { std.sys.Fs.lock_path_within("$path.migrate", std.time.seconds(30))? } catch { std.sys.IoError { .. } => fail trouble("Another Stoker is still changing the database.") }
+    defer lock.release()
+    try {
+        sql.sqlite.Sqlite.pragma_exec("synchronous = FULL")?
+        let at = store.version()?
+        if at > store.NEWEST { fail trouble("A newer version of Stoker changed the database. Install the newest version.") }
+        if at == store.NEWEST { return }
+        if at > 0 {
+            let _ = sql.sqlite.Sqlite.wal_checkpoint_mode(.Truncate)?
+            let _ = std.sys.Fs.copy_file(path, "$path.before-${store.NEWEST}") ?? fail trouble("The database could not be copied before the update.")
+        }
+        store.migrate()?
+    } catch {
+        Trouble { said } => fail trouble(said)
+        e => fail trouble(database_trouble(e))
+    }
+}
+
+pub fn database_trouble(e: sql.Error) -> str {
+    match e {
+        .Busy => "The database is in use by another program."
+        .Internal => "The database is damaged or the disk is full."
+        .MigrationMismatch { .. } => "The database was made by a different build of this version."
+        _ => "The database could not be read or written."
+    }
+}
+
+/// How far this Mac's clock is ahead of UTC, in seconds.
+pub fn ahead_of_utc() -> i64 needs { std.sys.Process } {
+    let z = (run("/bin/date", ["+%z"]) ?? "").trim()
+    if z.len() != 5 { return 0 }
+    let n = (std.num.parse_u64(z[1..3]) ?? 0).to_i64() * 3600 + (std.num.parse_u64(z[3..5]) ?? 0).to_i64() * 60
+    if z.starts_with("-") { -n } else { n }
+}

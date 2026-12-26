@@ -37,6 +37,12 @@ const server = Bun.serve({
     if (u.pathname === "/seen") return Response.json({ seen, jobs, runners: [...runners.values()] });
     if (u.pathname === "/blob") return blob(req);
     if (req.headers.get("authorization") !== "Bearer good") return new Response("{}", { status: 401 });
+    if (u.pathname.startsWith("/repos/armandkrynauw/stoker/releases/") && process.env.RELEASE_DIR) {
+      const zip = await Bun.file(`${process.env.RELEASE_DIR}/Stoker.zip`).bytes();
+      if (u.pathname.endsWith("/assets/1")) return new Response(zip);
+      const version = (await Bun.file(`${process.env.RELEASE_DIR}/version`).text()).trim();
+      return send({ tag_name: `v${version}`, html_url: "https://github.com", assets: [{ name: "Stoker.zip", url: `http://localhost:${server.port}/repos/armandkrynauw/stoker/releases/assets/1`, digest: `sha256:${new Bun.CryptoHasher("sha256").update(zip).digest("hex")}` }] });
+    }
     if (u.pathname === "/rate_limit") return new Response("{}", { headers: { "github-authentication-token-expiration": iso(Date.now() + 80 * 86400e3)!.replace("T", " ").replace("Z", " UTC") } });
     if (u.pathname.endsWith("/logs")) return Response.redirect(`http://localhost:${server.port}/blob`, 302);
     if (u.pathname.endsWith("/actions/workflows")) return send({ workflows: [{ name: "CI", path: ".github/workflows/ci.yml", state: "active" }, { name: "Old", path: ".github/workflows/old.yml", state: "disabled_manually" }] });

@@ -9,6 +9,13 @@ const PAD: f32 = 24.0
 
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let p = palette(m.light())
+    if !m.blocked.is_empty() {
+        v.col("blocked", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), color: .Some(p.text) }), w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+            say(mut v, "title", "Stoker cannot open its database", 15.0, SEMI, p.text)
+            say(mut v, "why", m.blocked, 13.0, REG, p.soft)
+        }
+        return
+    }
     v.row("root", ui.Box { style: v.style(ui.Style { bg: .Some(p.back), color: .Some(p.text) }), w: .Fill, h: .Fill }) { mut v =>
         v.key(.Char(','), ui.Mods { cmd: true }, .Go(.Settings(.General)))
         sidebar(m, p, mut v)
@@ -72,6 +79,7 @@ fn sidebar(m: Model, p: Pal, mut v: ui.View<Msg>) {
         } else { nav(m, "setup", "flame", "Set up", .Setup(""), "", p.soft, p, mut v) }
         v.space()
         notice(m, p, mut v)
+        new_version(m, p, mut v)
         nav(m, "settings", "gearshape", "Settings", .Settings(.General), "", p.soft, p, mut v)
     }
 }
@@ -101,3 +109,15 @@ fn notice(m: Model, p: Pal, mut v: ui.View<Msg>) {
     }
     v.spacer("under", .Fill, .Fixed(6.0))
 }
+
+/// Offers a version that is downloaded and checked.
+fn new_version(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    if m.st.update.offer != .Ready { return }
+    v.col("version", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, pad: ui.Insets.all(12.0) }), h: .Hug, gap: 10.0 }) { mut v =>
+        say(mut v, "title", "Version ${m.st.update.version} is ready", 12.5, SEMI, p.text)
+        restart(m, p, mut v)
+    }
+    v.spacer("below", .Fill, .Fixed(6.0))
+}
+
+fn restart(m: Model, p: Pal, mut v: ui.View<Msg>) { press(mut v, "install", if m.installing { "Restarting" } else { "Restart to update" }, p, .InstallUpdate) }

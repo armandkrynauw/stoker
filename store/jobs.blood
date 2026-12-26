@@ -1,0 +1,55 @@
+/// Every finished job. The newest ones also keep their steps and what their machine used.
+namespace store
+
+/// How many jobs keep their samples. The caller keeps as many logs.
+pub const DETAILED: u64 = 200
+
+@derive(sql.Row)
+struct JobRow { id: u64, repository: str, name: str, workflow: str, branch: str, url: str, outcome: str, started_at: i64, waited: i64, took: i64, memory_gb: u64, most_memory_mb: u64 }
+
+@derive(sql.Row)
+struct StepRow { name: str, outcome: str, started_at: i64, took: i64 }
+
+@derive(sql.Row, Copy)
+struct SampleRow { at: i64, cpu: u64, memory_mb: u64 }
+
+fn word(o: core.Outcome) -> str { match o { .Waiting => "waiting", .Running => "running", .Passed => "passed", .Failed => "failed", .Cancelled => "cancelled" } }
+fn outcome(s: str) -> core.Outcome { match s { "waiting" => .Waiting, "running" => .Running, "passed" => .Passed, "failed" => .Failed, _ => .Cancelled } }
+
+fn job_of(r: JobRow) -> core.Job {
+    core.Job { id: r.id, repo: r.repository.clone(), name: r.name.clone(), workflow: r.workflow.clone(), branch: r.branch.clone(), url: r.url.clone(), outcome: outcome(r.outcome), since: r.started_at, waited: r.waited, took: r.took, memory_gb: r.memory_gb }
+}
+
+/// Keeps a finished job with all it did. Keeping it twice changes nothing.
+pub fn keep_job(j: core.Job) needs { sql.Db } fails { sql.Error } {
+    let most = core.past_of(j).memory_mb
+    sql.tx_write(|mut tx: sql.Tx| {
+        let _ = tx.exec(sql"delete from jobs where id = ${j.id}")?
+        let _ = tx.exec(sql"insert into jobs (id, repository, name, workflow, branch, url, outcome, started_at, waited, took, memory_gb, most_memory_mb) values (${j.id}, ${j.repo}, ${j.name}, ${j.workflow}, ${j.branch}, ${j.url}, ${word(j.outcome)}, ${j.since}, ${j.waited}, ${j.took}, ${j.memory_gb}, $most)")?
+        for i in 0..j.steps.len() {
+            let s = j.steps[i].clone()
+            let _ = tx.exec(sql"insert into steps (job, place, name, outcome, started_at, took) values (${j.id}, $i, ${s.name}, ${word(s.outcome)}, ${s.since}, ${s.took})")?
+        }
+        for l in j.load { let _ = tx.exec(sql"insert or replace into samples (job, at, cpu, memory_mb) values (${j.id}, ${l.at}, ${l.cpu}, ${l.memory_mb})")? }
+        let _ = tx.exec(sql"delete from samples where job not in (select id from jobs order by started_at desc, id desc limit $DETAILED)")?
+    })?
+}
+
+/// The jobs that finished last, without their steps and samples.
+pub fn recent_jobs(count: u64) -> Vec<core.Job> needs { sql.Db } fails { sql.Error } {
+    [job_of(r) for r in sql"select * from jobs order by started_at desc, id desc limit $count".query_as<JobRow>()?]
+}
+
+/// One job with its steps and samples.
+pub fn job(id: u64) -> Option<core.Job> needs { sql.Db } fails { sql.Error } {
+    let .Some(r) = sql"select * from jobs where id = $id".query_opt<JobRow>()? else { return .None }
+    let j = job_of(r)
+    j.steps = [core.Step { name: s.name.clone(), outcome: outcome(s.outcome), since: s.started_at, took: s.took } for s in sql"select name, outcome, started_at, took from steps where job = $id order by place".query_as<StepRow>()?]
+    j.load = [core.Load { at: l.at, cpu: l.cpu, memory_mb: l.memory_mb } for l in sql"select at, cpu, memory_mb from samples where job = $id order by at".query_as<SampleRow>()?]
+    .Some(j)
+}
+
+/// The jobs that started since `from`, with the newest first.
+pub fn past_since(from: i64) -> Vec<core.Past> needs { sql.Db } fails { sql.Error } {
+    [core.Past { id: r.id, repo: r.repository.clone(), name: r.name.clone(), outcome: outcome(r.outcome), at: r.started_at, waited: r.waited, took: r.took, memory_mb: r.most_memory_mb } for r in sql"select * from jobs where started_at >= $from order by started_at desc, id desc".query_as<JobRow>()?]
+}

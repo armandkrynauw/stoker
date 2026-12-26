@@ -34,6 +34,28 @@ fn general(m: Model, p: Pal, mut v: ui.View<Msg>) {
         rule(mut v, "b", p)
         toggle(mut v, "awake", "Keep the Mac awake during jobs", "Closing the lid still puts it to sleep.", m.cfg.awake, p, .Awake)
     }
+    updates(m, p, mut v)
+}
+
+/// A development copy has no version, and is not updated.
+fn updates(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let u = m.st.update
+    if m.st.version.is_empty() { return }
+    let about = match u.offer {
+        .Ready => "Version ${u.version} is ready to install. Running jobs carry on."
+        .Failed => u.why.clone()
+        .Nothing => if u.at == 0 { "Checking for a newer version." } else { "This is the newest version. Checked ${core.ago(m.now - u.at)}." }
+    }
+    section(mut v, "updates", "Updates", p) { mut v =>
+        setting(mut v, "version", "Version ${m.st.version}", about, p) { mut v =>
+            v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                if u.offer == .Ready {
+                    press(mut v, "changes", "See what changed", p, .Visit(u.url.clone()))
+                    restart(m, p, mut v)
+                } else { press(mut v, "look", "Check for updates", p, .LookForUpdate) }
+            }
+        }
+    }
 }
 
 fn appearance(m: Model, p: Pal, mut v: ui.View<Msg>) {

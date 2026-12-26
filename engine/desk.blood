@@ -28,7 +28,7 @@ const AGENT: str = "local.stoker.helper"
 /// Registers the helper with macOS, which starts it at login and again whenever it stops. Only an installed app does this.
 fn install_helper() needs { World } {
     let me = self_path()
-    if !me.contains(".app/Contents/MacOS/") { return }
+    if !me.contains(".app/Contents/MacOS/") || std.sys.Env.var("STOKER_HOME") is .Some(_) { return }
     let path = "${std.sys.Env.var("HOME") ?? ""}/Library/LaunchAgents/$AGENT.plist"
     let want = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>$AGENT</string>\n<key>ProgramArguments</key><array><string>$me</string><string>helper</string></array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>AbandonProcessGroup</key><true/>\n<key>ProcessType</key><string>Interactive</string>\n</dict></plist>\n"
     let loaded = "launchctl print gui/$$(id -u)/$AGENT >/dev/null 2>&1"

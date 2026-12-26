@@ -1,0 +1,48 @@
+/// The database, in memory.
+namespace store
+
+fn sample(id: u64, at: i64) -> core.Job {
+    core.Job {
+        id, repo: "o'brien/shop", name: "test'); drop table jobs; --", workflow: "CI", branch: "main", url: "https://github.com", outcome: .Failed, since: at, took: 90, waited: 4, memory_gb: 4
+        steps: [core.Step { name: "Set up job", outcome: .Passed, since: at, took: 2 }, core.Step { name: "Run", outcome: .Failed, since: at + 2, took: 88 }]
+        load: [core.Load { at, cpu: 10, memory_mb: 700 }, core.Load { at: at + 4, cpu: 90, memory_mb: 2100 }]
+    }
+}
+
+test "what is kept comes back the same, however often it is kept" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        assert version()? == 0
+        migrate()?
+        migrate()?
+        assert version()? == NEWEST
+        assert config()? == core.Config {}
+        let c = core.Config { repos: [core.Repo { name: "b/b", ready: 0, cpus: 6, memory_gb: 8 }, core.Repo { name: "a/a" }], max: 7, on_battery: true, awake: false, paused: true, look: .Light }
+        keep_config(c)?
+        keep_config(c)?
+        assert config()? == c
+        let j = sample(7, 1000)
+        keep_job(j)?
+        keep_job(j)?
+        assert job(7)? == .Some(j.clone())
+        assert job(8)? is .None
+        assert recent_jobs(5)?.len() == 1 && past_since(1000)?.len() == 1 && past_since(1001)?.is_empty()
+        assert past_since(0)?[0] == core.past_of(j)
+    }
+}
+
+test "old jobs keep their steps but not their samples" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        migrate()?
+        for i in 1..(DETAILED + 4) { keep_job(sample(i, i.to_i64() * 100))? }
+        let old = job(1)? ?? sample(0, 0)
+        assert old.id == 1 && old.load.is_empty() && old.steps.len() == 2
+        let new = job(DETAILED + 3)? ?? sample(0, 0)
+        assert new.load.len() == 2
+        assert recent_jobs(3)?[0].id == DETAILED + 3
+    }
+}
+
+test "every version so far opens with this one, and the list has no gaps" {
+    for i in 0..MIGRATIONS.len() { assert MIGRATIONS[i].version == i.to_i64() + 1 }
+    assert MIGRATIONS[MIGRATIONS.len() - 1].version == NEWEST
+}

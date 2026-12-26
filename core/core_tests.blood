@@ -135,3 +135,11 @@ test "GitHub's price counts every started minute" {
     assert cents_saved([ran(1, "a", .Passed, 0, 61), ran(2, "a", .Failed, 0, 180)], 0) == 3
     assert dollars(405) == "$$4.05"
 }
+
+test "only a later version is an update" (_seed: u64, a: [u8; 3], b: [u8; 3]) {
+    let one = "${a[0]}.${a[1]}.${a[2]}"
+    let two = "${b[0]}.${b[1]}.${b[2]}"
+    assert !(is_newer(one, two) && is_newer(two, one))
+    assert (one == two) == (!is_newer(one, two) && !is_newer("v$two", one))
+    assert is_newer("v1.10.0", "1.9.9") && !is_newer("1.0.0-beta", "0.9.0") && !is_newer("1.0.0", "")
+}

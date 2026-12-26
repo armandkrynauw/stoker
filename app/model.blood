@@ -43,6 +43,8 @@ pub enum Msg {
     NewToken,
     PasteToken,
     ForgetToken,
+    LookForUpdate,
+    InstallUpdate,
 }
 
 /// Work the window asks of the outside.
@@ -61,6 +63,11 @@ pub struct Model {
     only_failed: bool = false
     search: str = ""
     days: u64 = 30
+    /// The newest finished jobs, and the one that is open with its steps and samples.
+    recent: Vec<core.Job> = []
+    opened: Option<core.Job> = .None
+    /// The job that was newest when they were read.
+    read: Option<u64> = .None
     /// The jobs of the last 30 days while the statistics are open, and how far the clock is ahead of UTC.
     past: Vec<core.Past> = []
     ahead: i64 = 0
@@ -71,6 +78,10 @@ pub struct Model {
     script: str = ""
     /// Said once, until the next click.
     note: str = ""
+    /// Why nothing can be shown, or empty.
+    blocked: str = ""
+    /// Whether a new version is taking this one's place.
+    installing: bool = false
     todo: Vec<Task> = []
 }
 
@@ -101,11 +112,12 @@ pub fn Model.asleep(m: Model) -> bool { m.now > 0 && m.now - m.st.beat > 90 }
 pub fn Model.jobs(m: Model) -> Vec<core.Job> {
     let all = m.st.waiting.clone()
     for r in m.st.runners { if r.job is .Some(j) { all.push(j.clone()) } }
-    for j in m.st.recent { all.push(j.clone()) }
+    for j in m.recent { all.push(j.clone()) }
     all
 }
 
 pub fn Model.job(m: Model, id: u64) -> Option<core.Job> {
+    if m.opened is .Some(j) { if j.id == id { return .Some(j.clone()) } }
     for j in m.jobs() { if j.id == id { return .Some(j.clone()) } }
     .None
 }
@@ -159,6 +171,8 @@ pub fn on(mut m: Model, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .CopyLabel => { m.copied = true; m.todo.push(.Copy(RUNS_ON)) }
         .NewToken => m.todo.push(.Visit(TOKEN_PAGE))
         .PasteToken => m.todo.push(.PasteToken)
+        .LookForUpdate => { m.st.update = core.Update {}; m.todo.push(.Order(core.Order { verb: .LookForUpdate })) }
+        .InstallUpdate => { m.installing = true; m.todo.push(.Order(core.Order { verb: .InstallUpdate })) }
         .ForgetToken => {
             if sure != "token" { m.sure = "token"; return }
             m.todo.push(.ForgetToken)

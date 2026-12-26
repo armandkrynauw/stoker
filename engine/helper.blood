@@ -4,7 +4,6 @@ namespace engine
 const TICK_SECONDS: i64 = 4
 /// Keeps the Mac awake between jobs that follow each other.
 const AWAKE_GRACE: i64 = 60
-const RECENT: u64 = 50
 /// The most looks at one job that are kept.
 const LOOKS: u64 = 180
 /// A build that has said nothing for this long lost its process.
@@ -30,10 +29,20 @@ pub fn help() -> u8 needs { World, ui.desktop.CredentialHost } {
     let lock = try { std.sys.Fs.try_lock_path("${home()}/helper.lock")? } catch { std.sys.IoError { .. } => return 1u8 }
     let .Some(held) = move lock else { return 0u8 }
     defer held.release()
+    let ended = try { provide { sql.sqlite.Open(database_path(), .{}) } { try { prepare_database()?; keep_running(); "" } catch { Trouble { said } => said.clone() } } } catch { e => database_trouble(e) }
+    if ended.is_empty() { return 0u8 }
+    save("${home()}/state.json", core.State { beat: now(), problem: ended, ..read_state() })
+    // macOS starts the helper again, and a moment later it may work.
+    std.sys.Clock.sleep(std.time.seconds(20))
+    1u8
+}
+
+fn keep_running() needs { World, Kept, ui.desktop.CredentialHost } {
     let s = read_state()
     // A start that was cut short has no registration; its machine is deleted as unknown.
     s.runners.retain { r => r.github > 0 }
-    for j in s.recent { keep(j) ?? () }
+    s.version = version_of(app_folder())
+    if !core.is_newer(s.update.version, s.version) { s.update = core.Update {} }
     let m = Memory {}
     let me = self_path()
     let mine = changed_at(me)
@@ -47,17 +56,17 @@ pub fn help() -> u8 needs { World, ui.desktop.CredentialHost } {
         if changed_at(me) != mine { break }
         std.sys.Clock.sleep(std.time.seconds(TICK_SECONDS))
     }
-    0u8
 }
 
 fn changed_at(path: str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 } }
 
-fn look(mut s: core.State, mut m: Memory) needs { World, ui.desktop.CredentialHost } {
-    let c = read_config()
+fn look(mut s: core.State, mut m: Memory) needs { World, Kept, ui.desktop.CredentialHost } {
+    let c = try { store.config()? } catch { e => { s.problem = database_trouble(e); return } }
     let t = token()
     s.token = !t.is_empty()
     s.problem = ""
     for o in take_orders() { obey(o, mut s, mut m) }
+    if !s.version.is_empty() && !t.is_empty() && now() - s.update.at > LOOK_SECONDS { s.update = look_for_update(s.update, t) }
     s.images = []
     for r in c.repos { s.images.push(image_of(r.name, mut m)) }
     drop_disks(c)
@@ -145,6 +154,8 @@ fn obey(o: core.Order, mut s: core.State, mut m: Memory) needs { World } {
     match o.verb {
         .Rebuild => build_apart(o.name)
         .Refresh => { m.reached_at = 0; m.retry_at = 0 }
+        .LookForUpdate => s.update.at = 0
+        .InstallUpdate => s.update = install_update(s.update)
         .Stop => for r in mut s.runners {
             if r.name == o.name {
                 r.phase = .Cancelling
@@ -248,7 +259,7 @@ fn finish(mut s: core.State, mut m: Memory, t: str) needs { World } {
 }
 
 /// Asks GitHub how finished jobs ended.
-fn settle(mut s: core.State, mut m: Memory, t: str) needs { World } {
+fn settle(mut s: core.State, mut m: Memory, t: str) needs { World, Kept } {
     let still: Vec<core.Job> = []
     for j in m.unsettled {
         let ended = try { job_now(j.repo, j.id, t)? } catch { Trouble { .. } => j.clone() }
@@ -256,19 +267,17 @@ fn settle(mut s: core.State, mut m: Memory, t: str) needs { World } {
         ended.load = j.load.clone()
         ended.memory_gb = j.memory_gb
         save_log(ended.repo, ended.id, t)
-        try { keep(ended)? } catch { Trouble { said } => s.problem = "The job history could not be written. $said" }
-        s.recent.reverse()
-        s.recent.push(move ended)
-        s.recent.reverse()
-        s.recent.truncate(RECENT)
+        try { store.keep_job(ended)? } catch { e => { s.problem = database_trouble(e); still.push(move ended); continue } }
+        s.kept = ended.id
+        drop_logs(s)
     }
     m.unsettled = move still
-    drop_logs(s)
 }
 
-/// Frees the logs of jobs that are no longer remembered.
-fn drop_logs(s: core.State) needs { World } {
-    let kept = ["job-${j.id}.log" for j in s.recent]
+/// Frees the logs of jobs that ended long ago.
+fn drop_logs(s: core.State) needs { World, Kept } {
+    let newest = try { store.recent_jobs(store.DETAILED)? } catch { _ => return }
+    let kept = ["job-${j.id}.log" for j in newest]
     for r in s.runners { if r.job is .Some(j) { kept.push("job-${j.id}.log") } }
     for e in std.sys.Fs.list("${home()}/logs") ?? [] { if e.name.starts_with("job-") && !kept.contains(e.name) { std.sys.Fs.remove("${home()}/logs/${e.name}") ?? () } }
 }

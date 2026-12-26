@@ -1,0 +1,35 @@
+/// What the owner chose.
+namespace store
+
+@derive(sql.Row)
+struct SettingsRow { max_runners: u64, on_battery: bool, keep_awake: bool, paused: bool, look: str }
+
+@derive(sql.Row)
+struct RepoRow { name: str, ready: u64, cpus: u64, memory_gb: u64 }
+
+pub fn config() -> core.Config needs { sql.Db } fails { sql.Error } {
+    let c = core.Config {}
+    if sql"select max_runners, on_battery, keep_awake, paused, look from settings".query_opt<SettingsRow>()? is .Some(s) {
+        c.max = s.max_runners
+        c.on_battery = s.on_battery
+        c.awake = s.keep_awake
+        c.paused = s.paused
+        c.look = match s.look { "light" => .Light, "dark" => .Dark, _ => .System }
+    }
+    for r in sql"select name, ready, cpus, memory_gb from repositories order by place".query_as<RepoRow>()? {
+        c.repos.push(core.Repo { name: r.name.clone(), ready: r.ready, cpus: r.cpus, memory_gb: r.memory_gb })
+    }
+    c
+}
+
+pub fn keep_config(c: core.Config) needs { sql.Db } fails { sql.Error } {
+    let look = match c.look { .System => "system", .Light => "light", .Dark => "dark" }
+    sql.tx_write(|mut tx: sql.Tx| {
+        let _ = tx.exec(sql"insert or replace into settings (id, max_runners, on_battery, keep_awake, paused, look) values (1, ${c.max}, ${c.on_battery}, ${c.awake}, ${c.paused}, $look)")?
+        let _ = tx.exec(sql"delete from repositories")?
+        for i in 0..c.repos.len() {
+            let r = c.repos[i].clone()
+            let _ = tx.exec(sql"insert into repositories (name, place, ready, cpus, memory_gb) values (${r.name}, $i, ${r.ready}, ${r.cpus}, ${r.memory_gb})")?
+        }
+    })?
+}
