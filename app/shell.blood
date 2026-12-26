@@ -52,7 +52,7 @@ fn inner(mut v: ui.View<Msg>) -> f32 { std.num.min(COLUMN, v.width() - SIDE - IN
 fn frame(mut v: ui.View<Msg>, key: str, title: str, back: Option<Page>, p: Pal, actions: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
     v.row("bar", ui.Box { h: .Fixed(BAR), gap: 8.0, align: .Center, pad: ui.Insets { left: if back is .Some(_) { PAD - 10.0 } else { PAD }, top: 0.0, right: PAD, bottom: 0.0 } }) { mut v =>
         if back is .Some(to) {
-            v.row("back", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), hover_bg: .Some(p.raised), radius: 7.0 }), w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+            v.row("back", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), hover_bg: .Some(p.raised), radius: 7.0, focus_for: v.scope_id().child("back") }), w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
                 v.on_click(.Go(to.clone()))
                 v.describe(0, "Back")
                 glyph(mut v, "i", "chevron.left", 12.0, p.soft)
@@ -100,12 +100,14 @@ fn go(m: Model, key: str, icon: str, name: str, move to: Page, note: str, note_i
 
 /// A row of a menu that lies on `under`.
 fn nav(key: str, icon: str, name: str, on: bool, note: str, note_ink: ui.Color, under: ui.Color, p: Pal, mut v: ui.View<Msg>, move msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(if on { p.raised } else { under }), hover_bg: .Some(if on { p.raised } else { p.card }), radius: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
-    v.row(key, ui.Box { style: st, h: .Fixed(32.0), gap: 9.0, align: .Center }) { mut v =>
+    let st = v.style(ui.Style { bg: .Some(if on { p.raised } else { under }), hover_bg: .Some(if on { p.raised } else { p.card }), radius: 8.0, pad: ui.Insets.all(RING) })
+    v.row(key, ui.Box { style: st, h: .Fixed(32.0) }) { mut v =>
         v.on_click(move msg)
-        glyph(mut v, "i", icon, 14.0, if on { p.text } else { p.soft })
-        line(mut v, "n", name, 13.0, MED, if on { p.text } else { p.soft })
-        if !note.is_empty() { say(mut v, "note", note, 12.0, REG, note_ink) }
+        ringed(mut v, 9.0, ui.Insets.xy(5.0, 0.0)) { mut v =>
+            glyph(mut v, "i", icon, 14.0, if on { p.text } else { p.soft })
+            line(mut v, "n", name, 13.0, MED, if on { p.text } else { p.soft })
+            if !note.is_empty() { say(mut v, "note", note, 12.0, REG, note_ink) }
+        }
     }
 }
 

@@ -33,15 +33,17 @@ fn job_list(m: Model, jobs: Vec<core.Job>, here: str, p: Pal, mut v: ui.View<Msg
     v.col("jobs", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }) }) { mut v =>
         for i in 0..jobs.len() {
             let j = jobs[i]
-            let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.xy(16.0, 0.0) })
-            v.row_ix(i, ui.Box { style: st, h: .Fixed(40.0), gap: 12.0, align: .Center }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) })
+            v.row_ix(i, ui.Box { style: st, h: .Fixed(40.0) }) { mut v =>
                 v.on_click(.Go(.Job(j.id)))
-                outcome_glyph(mut v, j.outcome, p)
-                v.col("n", ui.Box { w: .Fixed(if v.width() < 900.0 { 96.0 } else { 140.0 }), h: .Hug }) { mut v => line(mut v, "t", j.name, 13.0, MED, p.text) }
-                line(mut v, "where", place(m, j, here), 12.5, REG, p.soft)
-                right(mut v, "took", took(m, j), 60.0, p.soft)
-                right(mut v, "when", when(m, j), 100.0, p.soft)
-                glyph(mut v, "go", "chevron.right", 9.0, p.soft)
+                ringed(mut v, 12.0, ui.Insets.xy(11.0, 0.0)) { mut v =>
+                    outcome_glyph(mut v, j.outcome, p)
+                    v.col("n", ui.Box { w: .Fixed(if v.width() < 900.0 { 96.0 } else { 140.0 }), h: .Hug }) { mut v => line(mut v, "t", j.name, 13.0, MED, p.text) }
+                    line(mut v, "where", place(m, j, here), 12.5, REG, p.soft)
+                    right(mut v, "took", took(m, j), 60.0, p.soft)
+                    right(mut v, "when", when(m, j), 100.0, p.soft)
+                    glyph(mut v, "go", "chevron.right", 9.0, p.soft)
+                }
             }
         }
     }

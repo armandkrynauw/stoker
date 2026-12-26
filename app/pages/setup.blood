@@ -67,10 +67,12 @@ fn choices(m: Model, p: Pal, mut v: ui.View<Msg>) {
         section(mut v, "list", "", p) { mut v =>
             for i in 0..std.num.min(SHOWN, found.len()) {
                 let r = found[i].clone()
-                v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.xy(16.0, 0.0) }), h: .Fixed(40.0), align: .Center }) { mut v =>
+                v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) }), h: .Fixed(40.0) }) { mut v =>
                     v.on_click(.Add(r.clone()))
-                    line(mut v, "n", r, 13.0, MED, p.text)
-                    glyph(mut v, "go", "plus", 11.0, p.soft)
+                    ringed(mut v, 0.0, ui.Insets.xy(11.0, 0.0)) { mut v =>
+                        line(mut v, "n", r, 13.0, MED, p.text)
+                        glyph(mut v, "go", "plus", 11.0, p.soft)
+                    }
                 }
             }
         }
