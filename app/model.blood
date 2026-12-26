@@ -45,6 +45,12 @@ pub enum Msg {
     ForgetToken,
     LookForUpdate,
     InstallUpdate,
+    /// Opens or closes the list of commands.
+    Find(bool),
+    Type(str),
+    /// Moves down or up in what was found.
+    Step(bool),
+    Choose(u64),
 }
 
 /// Work the window asks of the outside.
@@ -82,6 +88,10 @@ pub struct Model {
     blocked: str = ""
     /// Whether a new version is taking this one's place.
     installing: bool = false
+    /// Whether the list of commands is open, what was typed there, and which one Return takes.
+    finding: bool = false
+    typed: str = ""
+    picked: u64 = 0
     todo: Vec<Task> = []
 }
 
@@ -125,13 +135,31 @@ pub fn Model.job(m: Model, id: u64) -> Option<core.Job> {
 /// Where the window opens: at the runners, or at setup while there is nothing to run.
 pub fn Model.home(m: Model) -> Page { if m.st.token && !m.cfg.repos.is_empty() { .Runners } else { .Setup("") } }
 
-pub fn on(mut m: Model, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg == .Tick { return }
+    match msg {
+        .Find(open) => { m.finding = open; m.typed = ""; m.picked = 0; if open { cmds.focus(finder_field()) }; return }
+        .Type(words) => { m.typed = words.clone(); m.picked = 0; return }
+        .Step(down) => {
+            let all = m.commands().len()
+            if all > 0 { m.picked = if down { (m.picked + 1) % all } else { (m.picked + all - 1) % all } }
+            return
+        }
+        .Choose(i) => {
+            let all = m.commands()
+            if i >= all.len() { return }
+            let chosen = all[i].msg.clone()
+            on(mut m, .Find(false), mut cmds)
+            on(mut m, move chosen, mut cmds)
+            return
+        }
+        _ => ()
+    }
     m.note = ""
     m.copied = false
     let sure = std.mem.take(mut m.sure)
     match move msg {
-        .Tick => ()
+        .Tick | .Find(_) | .Type(_) | .Step(_) | .Choose(_) => ()
         .Go(page) => { m.page = move page; m.search = ""; m.log = []; m.script = "" }
         .Pause => { m.cfg.paused = !m.cfg.paused; m.todo.push(.Save) }
         .Stop(name) => {

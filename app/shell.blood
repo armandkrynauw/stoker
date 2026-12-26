@@ -16,7 +16,15 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         }
         return
     }
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        body(m, p, mut v)
+        if m.finding { finder(m, p, mut v) }
+    }
+}
+
+fn body(m: Model, p: Pal, mut v: ui.View<Msg>) {
     v.row("root", ui.Box { style: v.style(ui.Style { bg: .Some(p.back), color: .Some(p.text) }), w: .Fill, h: .Fill }) { mut v =>
+        v.key(.Char('k'), ui.Mods { cmd: true }, .Find(true))
         v.key(.Char(','), ui.Mods { cmd: true }, .Go(.Settings(.General)))
         sidebar(m, p, mut v)
         v.col("inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: INSET, right: INSET, bottom: INSET } }) { mut v =>
@@ -65,6 +73,7 @@ fn sidebar(m: Model, p: Pal, mut v: ui.View<Msg>) {
         if m.st.token && !m.cfg.repos.is_empty() {
             let busy = 0u64
             for r in m.st.runners { if r.job is .Some(_) { busy += 1 } }
+            nav("find", "magnifyingglass", "Search", false, "⌘K", p.soft, p.back, p, mut v, .Find(true))
             go(m, "runners", "flame", "Runners", .Runners, if busy > 0 { "$busy" } else { "" }, p.soft, p, mut v)
             go(m, "jobs", "list.bullet", "Jobs", .Jobs, "", p.soft, p, mut v)
             go(m, "statistics", "chart.bar", "Statistics", .Statistics, "", p.soft, p, mut v)
