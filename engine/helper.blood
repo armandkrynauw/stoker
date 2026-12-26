@@ -76,7 +76,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, ui.desktop.Creden
     s.token = !t.is_empty()
     s.problem = ""
     for o in take_orders() { obey(o, mut s, mut m) }
-    if !s.version.is_empty() && !t.is_empty() && now() - s.update.at > LOOK_SECONDS { s.update = look_for_update(s.update, t) }
+    if !s.version.is_empty() && now() - s.update.at > LOOK_SECONDS { s.update = look_for_update(s.update) }
     s.images = []
     for r in c.repos { s.images.push(image_of(r.name, mut m)) }
     drop_disks(c)

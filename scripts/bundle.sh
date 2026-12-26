@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."; export PATH="$HOME/.blood/bin:$PATH"
 version="${STOKER_VERSION:-$(git tag --list 'v*' --sort=-v:refname | sed -n '1s/^v//p')}"; version="${version:-0.1.0}"
+from="${GITHUB_REPOSITORY:-$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')}"
 app=.build/Stoker.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -19,6 +20,7 @@ cat > "$app/Contents/Info.plist" <<XML
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
+<key>StokerReleases</key><string>$from</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

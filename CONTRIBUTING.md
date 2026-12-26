@@ -11,7 +11,7 @@ You need Xcode's command line tools. The updater's test also needs [Bun](https:/
 
 | Command | What it does |
 | --- | --- |
-| `./scripts/check.sh` | Runs the compiler, tests and lint, as CI does on every push. With a certificate it also makes a release build and a real update from one signed app to the next. |
+| `./scripts/check.sh` | Runs the compiler, tests and lint, as CI does on every pull request. With a certificate it also makes a release build and a real update from one signed app to the next. |
 | `./scripts/dev.sh` | Builds a development copy at `.build/stoker`. |
 | `blood test` | Runs only the quick tests. |
 | `.build/stoker picture out.png` | Draws the window with sample data. The pages and options are listed at the top of `app/pictures.blood`. |
@@ -22,7 +22,7 @@ To try the helper against the fake GitHub, give it a folder of its own:
 ```sh
 export STOKER_HOME=/tmp/stoker STOKER_API=http://localhost:4777 STOKER_TOKEN=good
 mkdir -p $STOKER_HOME/setup && cp tests/runner.sh $STOKER_HOME/setup/test--demo.sh
-.build/stoker helper &
+.build/stoker helper & sleep 2
 sqlite3 $STOKER_HOME/stoker.db "insert into repositories values ('test/demo', 0, 1, 2, 4)"
 ```
 
