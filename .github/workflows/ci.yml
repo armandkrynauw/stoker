@@ -21,7 +21,9 @@ jobs:
         with:
           path: |
             ~/.blood
-            ~/.cache/blood
+            ~/.cache/blood/pkgs
+            ~/.cache/blood/toolchain
+            ~/.cache/blood/v1/pkgs
           key: blood-${{ hashFiles('scripts/install-blood.sh', 'package.lock') }}
       - run: ./scripts/install-blood.sh
       - run: ./scripts/check.sh

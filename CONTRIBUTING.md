@@ -11,7 +11,7 @@ You need Xcode's command line tools. The updater's test also needs [Bun](https:/
 
 | Command | What it does |
 | --- | --- |
-| `./scripts/check.sh` | Runs every check that CI runs: the compiler, tests, lint, a release build, and a real update from one signed app to the next. |
+| `./scripts/check.sh` | Runs the compiler, tests and lint, as CI does on every push. With a certificate it also makes a release build and a real update from one signed app to the next. |
 | `./scripts/dev.sh` | Builds a development copy at `.build/stoker`. |
 | `blood test` | Runs only the quick tests. |
 | `.build/stoker picture out.png` | Draws the window with sample data. The pages and options are listed at the top of `app/pictures.blood`. |
