@@ -1,35 +1,75 @@
-/// What holds for every repository.
+/// What holds for every repository. Each group has its own page, picked in the sidebar.
 namespace stoker
 
-fn settings_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
-    frame(mut v, "settings", "Settings", .None, p, { mut v => v.space() }) { mut v =>
-        section(mut v, "runners", "Runners", p) { mut v =>
-            setting(mut v, "max", "Most at once", "Other jobs wait for a free place.", p) { mut v => stepper(m, .Max, "", "", "Most at once", p, mut v) }
-            rule(mut v, "a", p)
-            toggle(mut v, "battery", "Run jobs on battery", "While this is off, jobs wait until the Mac is plugged in.", m.cfg.on_battery, p, .Battery)
-            rule(mut v, "b", p)
-            toggle(mut v, "awake", "Keep the Mac awake during jobs", "Closing the lid still puts it to sleep.", m.cfg.awake, p, .Awake)
-        }
-        section(mut v, "github", "GitHub", p) { mut v =>
-            if m.st.token {
-                let ends = if m.st.token_ends == 0 { "In your Keychain." } else if m.st.token_ends < m.now { "It no longer works. Paste a new one." } else { "In your Keychain. Stops working ${core.within(m.st.token_ends - m.now)}." }
-                setting(mut v, "token", "Token", ends, p) { mut v =>
-                    v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
-                        press(mut v, "new", "Create new", p, .NewToken)
-                        press(mut v, "paste", "Paste new", p, .PasteToken)
-                        press_in(mut v, "forget", if m.sure == "token" { "Remove it now?" } else { "Remove" }, p.red, p, .ForgetToken)
-                    }
-                }
-            } else { setting(mut v, "token", "Token", "Stoker needs one to run jobs.", p) { mut v => press(mut v, "go", "Connect GitHub", p, .Go(.Setup(""))) } }
+const GROUPS: [(Group, str, str); 4] = [(.General, "slider.horizontal.3", "General"), (.Appearance, "circle.lefthalf.filled", "Appearance"), (.GitHub, "key", "GitHub"), (.Storage, "internaldrive", "Storage")]
+
+fn settings_page(m: Model, group: Group, p: Pal, mut v: ui.View<Msg>) {
+    let title = "Settings"
+    for (g, _, name) in GROUPS { if g == group { title = name.clone() } }
+    frame(mut v, title, title, .None, p, { mut v => v.space() }) { mut v =>
+        match group {
+            .General => general(m, p, mut v)
+            .Appearance => appearance(m, p, mut v)
+            .GitHub => github(m, p, mut v)
+            .Storage => storage(m, p, mut v)
         }
         if !m.note.is_empty() { say(mut v, "note", m.note, 13.0, REG, p.red) }
-        section(mut v, "disk", "Disk space", p) { mut v =>
-            for r in m.cfg.repos {
-                let i = m.st.image(r.name)
-                setting(mut v, r.name, "Image for ${core.short(r.name)}", "", p) { mut v => say(mut v, "s", if i.size_mb == 0 { "Not prepared" } else { core.size(i.size_mb) }, 12.5, REG, p.soft) }
-                rule(mut v, "r-${r.name}", p)
+    }
+}
+
+/// Takes the sidebar's place while settings are open.
+fn settings_menu(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    v.key(.Escape, ui.Mods {}, .Go(m.home()))
+    nav(m, "back", "chevron.left", "Back", m.home(), "", p.soft, p, mut v)
+    v.spacer("gap", .Fill, .Fixed(12.0))
+    for (g, icon, name) in GROUPS { nav(m, name, icon, name, .Settings(g), "", p.soft, p, mut v) }
+}
+
+fn general(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    section(mut v, "runners", "Runners", p) { mut v =>
+        setting(mut v, "max", "Most at once", "Other jobs wait for a free place.", p) { mut v => stepper(m, .Max, "", "", "Most at once", p, mut v) }
+    }
+    section(mut v, "power", "Power", p) { mut v =>
+        toggle(mut v, "battery", "Run jobs on battery", "While this is off, jobs wait until the Mac is plugged in.", m.cfg.on_battery, p, .Battery)
+        rule(mut v, "b", p)
+        toggle(mut v, "awake", "Keep the Mac awake during jobs", "Closing the lid still puts it to sleep.", m.cfg.awake, p, .Awake)
+    }
+}
+
+fn appearance(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    section(mut v, "look", "", p) { mut v =>
+        setting(mut v, "theme", "Theme", "System follows your Mac.", p) { mut v =>
+            choices_row(mut v, "theme", p) { mut v =>
+                choice(mut v, "system", "System", m.cfg.look == .System, p, .Look(.System))
+                choice(mut v, "light", "Light", m.cfg.look == .Light, p, .Look(.Light))
+                choice(mut v, "dark", "Dark", m.cfg.look == .Dark, p, .Look(.Dark))
             }
-            setting(mut v, "downloads", "Downloads", "Ubuntu, used to prepare images.", p) { mut v => say(mut v, "s", core.size(m.st.downloads_mb), 12.5, REG, p.soft) }
         }
+    }
+}
+
+fn github(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    section(mut v, "github", "", p) { mut v =>
+        if m.st.token {
+            let ends = if m.st.token_ends == 0 { "In your Keychain." } else if m.st.token_ends < m.now { "It no longer works. Paste a new one." } else { "In your Keychain. Stops working ${core.within(m.st.token_ends - m.now)}." }
+            setting(mut v, "token", "Token", ends, p) { mut v =>
+                v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                    press(mut v, "new", "Create new", p, .NewToken)
+                    press(mut v, "paste", "Paste new", p, .PasteToken)
+                    press_in(mut v, "forget", if m.sure == "token" { "Remove it now?" } else { "Remove" }, p.red, p, .ForgetToken)
+                }
+            }
+        } else { setting(mut v, "token", "Token", "Stoker needs one to run jobs.", p) { mut v => press(mut v, "go", "Connect GitHub", p, .Go(.Setup(""))) } }
+    }
+}
+
+fn storage(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    section(mut v, "disk", "", p) { mut v =>
+        for r in m.cfg.repos {
+            let i = m.st.image(r.name)
+            setting(mut v, r.name, "Image for ${core.short(r.name)}", "", p) { mut v => say(mut v, "s", if i.size_mb == 0 { "Not prepared" } else { core.size(i.size_mb) }, 12.5, REG, p.soft) }
+            rule(mut v, "r-${r.name}", p)
+        }
+        setting(mut v, "downloads", "Downloads", "Ubuntu, used to prepare images.", p) { mut v => say(mut v, "s", core.size(m.st.downloads_mb), 12.5, REG, p.soft) }
     }
 }

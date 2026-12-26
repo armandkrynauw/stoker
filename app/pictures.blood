@@ -7,7 +7,7 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
     let wide: f32 = if args.contains("narrow") { 780.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
     let tall: f32 = if args.contains("tall") { 1100.0 } else { TALL }
-    let sh = ui.Window.open(wide, tall, "Stoker", if m.light { .Light } else { .Dark }, .Headless {})
+    let sh = ui.Window.open(wide, tall, "Stoker", if m.light() { .Light } else { .Dark }, .Headless {})
     if !sh.is_open() { return 2u8 }
     let w = ui.Scene.open<Msg>(4000, wide, tall)
     w.prefer(.Instant)
@@ -68,9 +68,22 @@ fn sample_steps(failed: bool, running: bool) -> Vec<core.Step> {
     steps
 }
 
+fn sample_past() -> Vec<core.Past> {
+    let names: [(str, i64, u64); 4] = [("test", 107, 2360), ("components", 88, 1740), ("check", 43, 2980), ("publish", 212, 1220)]
+    let past: Vec<core.Past> = []
+    for i in 0..260u64 {
+        let (name, took, memory) = names[if i % 19 == 0 { 3 } else { i % 3 }]
+        let outcome: core.Outcome = if i % 23 == 5 || i % 41 == 9 { .Failed } else if i % 37 == 3 { .Cancelled } else { .Passed }
+        let day = (i * 11 + i / 7 * 3) % 30
+        if day % 7 == 2 && i % 4 != 0 { continue }
+        past.push(core.Past { id: i, repo: if i % 5 == 0 { DEPOT } else { SHOP }, name: name.clone(), outcome, at: SAMPLE_NOW - day.to_i64() * 86400 - 900, waited: (i % 4).to_i64() + 1, took: took + (i % 17).to_i64(), memory_mb: memory + i % 13 * 20 })
+    }
+    past
+}
+
 fn sample(args: Vec<str>) -> Model {
     let at = SAMPLE_NOW
-    let m = Model { now: at, light: args.contains("light") }
+    let m = Model { now: at, cfg: core.Config { look: if args.contains("light") { .Light } else { .Dark } } }
     m.st.beat = at
     m.st.token = !args.contains("connect")
     m.st.token_ends = at + 81 * 86400
@@ -100,7 +113,9 @@ fn sample(args: Vec<str>) -> Model {
     if args.contains("failed") { m.page = .Job(3); m.log = ["$ bun run check", "format    ok in 0.9s", "lint      failed in 2.1s", "", "apps/web/src/routes/clients.tsx:41:7", "error: 'sorted' is assigned a value but never used", "", "1 problem", "error: script \"check\" exited with code 1"] }
     if args.contains("repo") || args.contains("building") || args.contains("broken") { m.page = .Repo(SHOP); m.script = "apt-get install -y chromium" }
     if args.contains("broken") { m.log = ["Reading package lists...", "Building dependency tree...", "E: Unable to locate package chromium-browser", "The script stopped with exit code 100."] }
-    if args.contains("settings") { m.page = .Settings }
+    if args.contains("settings") { m.page = .Settings(.General) }
+    if args.contains("appearance") { m.page = .Settings(.Appearance) }
+    if args.contains("statistics") { m.page = .Statistics; m.past = sample_past(); if args.contains("week") { m.days = 7 } }
     if args.contains("paused") { m.cfg.paused = true }
     if args.contains("hold") { m.st.hold = "On battery" }
     if args.contains("quiet") {
@@ -112,6 +127,10 @@ fn sample(args: Vec<str>) -> Model {
         core.Runner { name: "run-2", repo: DEPOT, slot: 1, github: 2, phase: .Busy, since: at - 31, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(14, 9), ..sample_job(8, "components", DEPOT, "keep-names-on-screen", .Running, 31, 0) }) }
         core.Runner { name: "run-3", repo: SHOP, slot: 2, phase: .Starting, since: at - 2 }
     ]
+    if args.contains("many") {
+        m.cfg.max = 12
+        for i in 3..9u64 { m.st.runners.push(core.Runner { name: "run-more-$i", repo: SHOP, slot: i, github: i, phase: .Busy, since: at - 20 - (i * 9).to_i64(), job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(6 + i * 3, i), ..sample_job(20 + i, if i % 2 == 0 { "test" } else { "components" }, SHOP, "faster-client-list", .Running, 20 + (i * 9).to_i64(), 0) }) }) }
+    }
     m.st.waiting = [sample_job(9, "check", SHOP, "float-the-offer-above-the-account", .Waiting, 12, 0)]
     m
 }

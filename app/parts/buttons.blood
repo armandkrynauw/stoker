@@ -44,16 +44,13 @@ fn switch_mark(on: bool, p: Pal, mut v: ui.View<Msg>) {
     }
 }
 
-/// Two choices side by side, with the picked one filled.
-fn either(mut v: ui.View<Msg>, key: str, a: str, b: str, second: bool, p: Pal, move on_a: Msg, move on_b: Msg) {
-    v.row(key, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: 8.0, pad: ui.Insets.all(2.0) }), w: .Hug, h: .Hug }) { mut v =>
-        choice(mut v, "a", a, !second, p, move on_a)
-        choice(mut v, "b", b, second, p, move on_b)
-    }
+/// Choices side by side, with the picked one filled.
+fn choices_row(mut v: ui.View<Msg>, key: str, p: Pal, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { style: v.style(ui.Style { bg: .Some(p.sunk), radius: 8.0, pad: ui.Insets.all(2.0) }), w: .Hug, h: .Hug }) { mut v => body(mut v) }
 }
 
 fn choice(mut v: ui.View<Msg>, key: str, text: str, on: bool, p: Pal, move msg: Msg) {
-    let fill = if on { p.raised } else { p.card }
+    let fill = if on { p.raised } else { p.sunk }
     let st = v.style(ui.Style { font: ui.Font.sized(12.5, MED), color: .Some(if on { p.text } else { p.soft }), hover_color: .Some(p.text), bg: .Some(fill), hover_bg: .Some(fill), radius: 6.0, pad: ui.Insets.xy(10.0, 4.0) })
     v.button_styled(key, text, st, move msg)
 }

@@ -20,6 +20,7 @@ The window and the helper only share files in `~/Library/Application Support/Sto
 
 - The window writes `config.json` and one file in `orders/` for each request.
 - The helper writes `state.json` every few seconds, and logs in `logs/`.
+- The helper adds every finished job to `history.db`, a SQLite database, and the window reads it for the statistics. The last 50 jobs also keep their steps, load and log.
 - An image build writes how far it is in `images/`.
 - A machine is a folder in `machines/`. Its process holds a lock on the `held` file there for as long as it lives, so the helper can find it again after a restart.
 

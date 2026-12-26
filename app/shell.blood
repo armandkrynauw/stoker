@@ -8,9 +8,9 @@ const COLUMN: f32 = 760.0
 const PAD: f32 = 24.0
 
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
-    let p = palette(m.light)
+    let p = palette(m.light())
     v.row("root", ui.Box { style: v.style(ui.Style { bg: .Some(p.back), color: .Some(p.text) }), w: .Fill, h: .Fill }) { mut v =>
-        v.key(.Char(','), ui.Mods { cmd: true }, .Go(.Settings))
+        v.key(.Char(','), ui.Mods { cmd: true }, .Go(.Settings(.General)))
         sidebar(m, p, mut v)
         v.col("inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: INSET, right: INSET, bottom: INSET } }) { mut v =>
             v.col("panel", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), border: .Some(p.line), border_w: 1.0, radius: 12.0, clip_children: true }), w: .Fill, h: .Fill }) { mut v => page(m, p, mut v) }
@@ -25,7 +25,8 @@ fn page(m: Model, p: Pal, mut v: ui.View<Msg>) {
         .Job(id) => job_page(m, id, p, mut v)
         .Repo(name) => repo_page(m, name, p, mut v)
         .Setup(name) => setup_page(m, name, p, mut v)
-        .Settings => settings_page(m, p, mut v)
+        .Statistics => statistics_page(m, p, mut v)
+        .Settings(group) => settings_page(m, group, p, mut v)
     }
 }
 
@@ -54,11 +55,13 @@ fn frame(mut v: ui.View<Msg>, key: str, title: str, back: Option<Page>, p: Pal, 
 
 fn sidebar(m: Model, p: Pal, mut v: ui.View<Msg>) {
     v.col("side", ui.Box { w: .Fixed(SIDE), h: .Fill, gap: 2.0, pad: ui.Insets { left: INSET, top: 46.0, right: INSET, bottom: INSET } }) { mut v =>
+        if m.page is .Settings(_) { settings_menu(m, p, mut v); return }
         if m.st.token && !m.cfg.repos.is_empty() {
             let busy = 0u64
             for r in m.st.runners { if r.job is .Some(_) { busy += 1 } }
             nav(m, "runners", "flame", "Runners", .Runners, if busy > 0 { "$busy" } else { "" }, p.soft, p, mut v)
             nav(m, "jobs", "list.bullet", "Jobs", .Jobs, "", p.soft, p, mut v)
+            nav(m, "statistics", "chart.bar", "Statistics", .Statistics, "", p.soft, p, mut v)
             v.spacer("gap", .Fill, .Fixed(16.0))
             v.row("label", ui.Box { h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", "Repositories", 12.0, MED, p.soft) }
             for r in m.cfg.repos {
@@ -69,7 +72,7 @@ fn sidebar(m: Model, p: Pal, mut v: ui.View<Msg>) {
         } else { nav(m, "setup", "flame", "Set up", .Setup(""), "", p.soft, p, mut v) }
         v.space()
         notice(m, p, mut v)
-        nav(m, "settings", "gearshape", "Settings", .Settings, "", p.soft, p, mut v)
+        nav(m, "settings", "gearshape", "Settings", .Settings(.General), "", p.soft, p, mut v)
     }
 }
 

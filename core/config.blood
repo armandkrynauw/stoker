@@ -10,6 +10,9 @@ pub struct Repo {
     pub memory_gb: u64 = 4
 }
 
+@derive(std.Json, Eq, Copy)
+pub enum Look { System, Light, Dark }
+
 @derive(std.Json, Eq)
 pub struct Config {
     pub repos: Vec<Repo> = []
@@ -17,6 +20,7 @@ pub struct Config {
     pub on_battery: bool = false
     pub awake: bool = true
     pub paused: bool = false
+    pub look: Look = .System
 }
 
 pub fn Config.has(c: Config, name: str) -> bool { c.repos.any { r => r.name == name } }

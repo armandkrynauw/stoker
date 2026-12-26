@@ -33,6 +33,7 @@ pub fn help() -> u8 needs { World, ui.desktop.CredentialHost } {
     let s = read_state()
     // A start that was cut short has no registration; its machine is deleted as unknown.
     s.runners.retain { r => r.github > 0 }
+    for j in s.recent { keep(j) ?? () }
     let m = Memory {}
     let me = self_path()
     let mine = changed_at(me)
@@ -255,6 +256,7 @@ fn settle(mut s: core.State, mut m: Memory, t: str) needs { World } {
         ended.load = j.load.clone()
         ended.memory_gb = j.memory_gb
         save_log(ended.repo, ended.id, t)
+        try { keep(ended)? } catch { Trouble { said } => s.problem = "The job history could not be written. $said" }
         s.recent.reverse()
         s.recent.push(move ended)
         s.recent.reverse()

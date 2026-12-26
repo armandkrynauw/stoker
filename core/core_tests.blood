@@ -104,3 +104,34 @@ test "a failed job's log ends at its error, and any other at its end" {
     assert log_part(["a", "b", "c"], 2) == ["b", "c"]
     assert log_part([], 5).is_empty()
 }
+
+fn ran(id: u64, name: str, outcome: Outcome, at: i64, took: i64) -> Past { Past { id, repo: "a/a", name: name.clone(), outcome, at, took } }
+
+test "every job of the period is counted on one day, whatever the time zone" (seed: u64, mut random: std.Tape) {
+    let now: i64 = 1_800_000_000 + random.pick(200_000).to_i64()
+    let ahead = (random.pick(27).to_i64() - 12) * 3600
+    let from = first_day(now, ahead, 7)
+    assert now - from >= 6 * 86400 && now - from < 7 * 86400
+    let past: Vec<Past> = []
+    let inside = 0u64
+    for i in 0..random.pick(30) {
+        let at = now - random.pick(900_000).to_i64()
+        if at >= from { inside += 1 }
+        past.push(ran(i, "test", if random.pick(3) == 0 { .Failed } else { .Passed }, at, 60))
+    }
+    let counted = 0u64
+    for d in by_day(past, from, 7) { counted += d.all() }
+    assert counted == inside
+}
+
+test "a cancelled or very slow run does not change what is usual" {
+    let past: Vec<Past> = [ran(1, "test", .Passed, 10, 60), ran(2, "test", .Passed, 11, 62), ran(3, "test", .Failed, 12, 900), ran(4, "test", .Cancelled, 13, 2), ran(5, "lint", .Passed, 14, 9), ran(6, "test", .Passed, 1, 5)]
+    let all = by_job(past, 10)
+    assert all.len() == 2 && all[0].name == "test" && all[0].runs == 4
+    assert all[0].took == 62 && all[0].failed_percent == 33
+}
+
+test "GitHub's price counts every started minute" {
+    assert cents_saved([ran(1, "a", .Passed, 0, 61), ran(2, "a", .Failed, 0, 180)], 0) == 3
+    assert dollars(405) == "$$4.05"
+}

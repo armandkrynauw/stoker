@@ -12,7 +12,7 @@ impl ui.App<Msg> for Model {
 fn shell(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, "Stoker", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size.new(WIDE, TALL), min: .Some(ui.app.Size.new(780.0, 480.0)) }
-        theme: if m.light { .Light } else { .Dark }
+        theme: if m.light() { .Light } else { .Dark }
         capacity: 4000
     })
 }
@@ -29,8 +29,10 @@ fn open_window() -> u8 needs { engine.World, ui.WindowHost, ui.desktop.Credentia
     defer r.close()
     r.set_idle_wait_ms(1000)
     let shown = 0i64
+    let open = m.page.clone()
     while r.next(mut m, shell, window_draw, on) {
-        let did = !m.todo.is_empty()
+        let did = !m.todo.is_empty() || m.page != open
+        open = m.page.clone()
         for t in std.mem.take(mut m.todo) { carry_out(t, mut m) }
         if !did && engine.now() == shown { continue }
         refresh(mut m)
@@ -40,11 +42,17 @@ fn open_window() -> u8 needs { engine.World, ui.WindowHost, ui.desktop.Credentia
     0u8
 }
 
+fn newest(m: Model) -> u64 { if m.st.recent.is_empty() { 0 } else { m.st.recent[0].id } }
+
 fn refresh(mut m: Model) needs { engine.World } {
     m.now = engine.now()
     // What was just clicked stays on screen until the helper has seen it.
     if !engine.orders_wait() { m.st = engine.read_state() }
-    m.light = engine.is_light()
+    m.mac_light = engine.is_light()
+    if m.page == .Statistics && (m.past.is_empty() || m.past[0].id != newest(m)) {
+        m.ahead = engine.ahead_of_utc()
+        m.past = engine.past_since(core.first_day(m.now, m.ahead, 30))
+    }
     let repo = match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
     m.script = if repo.is_empty() { "" } else { engine.setup_script(repo) }
     m.log = if m.page is .Job(id) { core.log_part(engine.log_end("job-$id", 400), 30) } else if repo.is_empty() { [] } else { engine.log_end("image-${core.slug(repo)}", 12) }

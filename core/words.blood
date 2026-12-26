@@ -25,3 +25,6 @@ pub fn within(seconds: i64) -> str {
 
 /// "840 MB" or "2.3 GB".
 pub fn size(mb: u64) -> str { if mb < 1000 { "$mb MB" } else { "${mb / 1024}.${mb % 1024 * 10 / 1024} GB" } }
+
+/// "$4.05".
+pub fn dollars(cents: i64) -> str { "$$${cents / 100}.${two(cents % 100)}" }

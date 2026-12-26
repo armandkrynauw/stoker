@@ -191,7 +191,7 @@ fn job_of(repo: str, j: GhJob) -> core.Job {
     core.Job {
         id: j.id, repo: repo.clone(), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps
         since: if outcome == .Waiting { seconds_of(j.created_at ?? "") } else { started }
-        took: between(started, seconds_of(j.completed_at ?? ""))
+        took: between(started, seconds_of(j.completed_at ?? "")), waited: if outcome == .Waiting { 0 } else { between(seconds_of(j.created_at ?? ""), started) }
     }
 }
 

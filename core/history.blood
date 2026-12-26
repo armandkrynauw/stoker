@@ -1,0 +1,97 @@
+/// What finished jobs add up to.
+namespace core
+
+/// A finished job, as it is kept for good.
+@derive(std.Json, Eq)
+pub struct Past {
+    pub id: u64
+    pub repo: str
+    pub name: str
+    pub outcome: Outcome
+    /// Seconds since 1970 when it started, how long it waited for a runner, and how long it ran.
+    pub at: i64
+    pub waited: i64 = 0
+    pub took: i64 = 0
+    /// The most memory its machine used.
+    pub memory_mb: u64 = 0
+}
+
+pub fn past_of(j: Job) -> Past {
+    let memory_mb: u64 = 0
+    for l in j.load { memory_mb = std.num.max(memory_mb, l.memory_mb) }
+    Past { id: j.id, repo: j.repo.clone(), name: j.name.clone(), outcome: j.outcome, at: j.since, waited: j.waited, took: j.took, memory_mb }
+}
+
+@derive(Eq, Copy)
+pub struct Day { pub passed: u64 = 0, pub failed: u64 = 0, pub cancelled: u64 = 0 }
+
+pub fn Day.all(d: Day) -> u64 { d.passed + d.failed + d.cancelled }
+
+const DAY: i64 = 86400
+
+/// The start of the first of the last `count` days, where the clock is `ahead` seconds ahead of UTC.
+pub fn first_day(now: i64, ahead: i64, count: u64) -> i64 { (now + ahead) / DAY * DAY - ahead - (count.to_i64() - 1) * DAY }
+
+/// How the jobs of each of `count` days since `from` ended, with the oldest day first.
+pub fn by_day(past: Vec<Past>, from: i64, count: u64) -> Vec<Day> {
+    let days: Vec<Day> = [Day {} for _ in 0..count]
+    for p in past {
+        if p.at < from { continue }
+        let i = ((p.at - from) / DAY).to_u64()
+        if i >= count { continue }
+        match p.outcome { .Passed => days[i].passed += 1, .Failed => days[i].failed += 1, _ => days[i].cancelled += 1 }
+    }
+    days
+}
+
+/// What one kind of job usually does. A cancelled run says nothing about time or failure, so it only counts as a run.
+@derive(Eq)
+pub struct Usual {
+    pub repo: str
+    pub name: str
+    pub runs: u64 = 0
+    pub failed_percent: u64 = 0
+    pub took: i64 = 0
+    pub waited: i64 = 0
+    pub memory_mb: u64 = 0
+}
+
+/// One line for each job name of each repository, with the one that ran most first.
+pub fn by_job(past: Vec<Past>, from: i64) -> Vec<Usual> {
+    let all: Vec<Usual> = []
+    for p in past { if p.at >= from && !all.any({ u => u.repo == p.repo && u.name == p.name }) { all.push(usual([q.clone() for q in past if q.at >= from && q.repo == p.repo && q.name == p.name])) } }
+    all.sort_by { (a: Usual, b: Usual) -> Ordering => b.runs.cmp(a.runs) }
+    all
+}
+
+/// The figures for a set of runs, named after the first. The set may not be empty.
+pub fn usual(runs: Vec<Past>) -> Usual {
+    let ended = [p.clone() for p in runs if p.outcome == .Passed || p.outcome == .Failed]
+    let failed = 0u64
+    let memory_mb: u64 = 0
+    for p in ended { if p.outcome == .Failed { failed += 1 } }
+    for p in runs { memory_mb = std.num.max(memory_mb, p.memory_mb) }
+    Usual {
+        repo: runs[0].repo.clone(), name: runs[0].name.clone(), runs: runs.len(), memory_mb
+        failed_percent: if ended.is_empty() { 0 } else { (failed * 100 + ended.len() / 2) / ended.len() }
+        took: middle([p.took for p in ended]), waited: middle([p.waited for p in runs])
+    }
+}
+
+/// The middle value, which one very slow run does not move.
+fn middle(move values: Vec<i64>) -> i64 {
+    if values.is_empty() { return 0 }
+    values.sort()
+    values[values.len() / 2]
+}
+
+/// What GitHub asks for a minute on its smallest Linux machine in a private repository, in tenths of a cent.
+/// https://docs.github.com/en/billing/reference/actions-runner-pricing
+const MINUTE: i64 = 6
+
+/// What these jobs would have cost there, in cents. GitHub rounds every job up to a whole minute.
+pub fn cents_saved(past: Vec<Past>, from: i64) -> i64 {
+    let tenths: i64 = 0
+    for p in past { if p.at >= from { tenths += (p.took + 59) / 60 * MINUTE } }
+    (tenths + 5) / 10
+}
