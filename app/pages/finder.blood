@@ -41,11 +41,13 @@ fn found(m: Model, p: Pal, mut v: ui.View<Msg>) {
         for i in from..std.num.min(all.len(), from + FOUND) {
             let c = all[i]
             let on = i == m.picked
-            v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(if on { p.raised } else { p.card }), hover_bg: .Some(p.raised), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) }), h: .Fixed(FOUND_ROW), gap: 11.0, align: .Center }) { mut v =>
+            v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(if on { p.raised } else { p.card }), hover_bg: .Some(p.raised), radius: 8.0, pad: ui.Insets.all(RING) }), h: .Fixed(FOUND_ROW) }) { mut v =>
                 v.on_click(.Choose(i))
-                glyph(mut v, "i", c.icon, 14.0, if on { p.text } else { p.soft })
-                line(mut v, "n", c.name, 13.0, MED, p.text)
-                if !c.about.is_empty() { say(mut v, "about", c.about, 12.5, REG, p.soft) }
+                ringed(mut v, 11.0, ui.Insets.xy(7.0, 0.0)) { mut v =>
+                    glyph(mut v, "i", c.icon, 14.0, if on { p.text } else { p.soft })
+                    line(mut v, "n", c.name, 13.0, MED, p.text)
+                    if !c.about.is_empty() { say(mut v, "about", c.about, 12.5, REG, p.soft) }
+                }
             }
         }
     }

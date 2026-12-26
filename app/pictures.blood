@@ -2,11 +2,12 @@
 namespace stoker
 
 /// Arguments: the file to write, then the page (`jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
-/// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall` `click=x,y`, and `find` or `find=words` for the commands.
+/// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall`, `short`, `click=x,y`,
+/// `tab=times`, and `find` or `find=words` for the commands.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
     let wide: f32 = if args.contains("narrow") { 780.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
-    let tall: f32 = if args.contains("tall") { 1100.0 } else { TALL }
+    let tall: f32 = if args.contains("tall") { 1100.0 } else if args.contains("short") { 480.0 } else { TALL }
     let sh = ui.Window.open(wide, tall, "Stoker", if m.light() { .Light } else { .Dark }, .Headless {})
     if !sh.is_open() { return 2u8 }
     let w = ui.Scene.open<Msg>(4000, wide, tall)
@@ -38,6 +39,10 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
         if args.contains("down") { w.input(mut m, .Key { key: .Down }) }
         if args.contains("return") { w.input(mut m, .Key { key: .Enter }) }
         if args.contains("escape") { w.input(mut m, .Key { key: .Escape }) }
+    }
+    for a in args {
+        if !a.starts_with("tab=") { continue }
+        for _ in 0..(std.num.parse_u64(a.replace("tab=", "")) ?? 0) { w.input(mut m, .Key { key: .Tab }) }
     }
     at += 400_000_000
     w.input(mut m, .Tick { now_ns: at })
