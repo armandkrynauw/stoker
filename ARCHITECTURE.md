@@ -20,7 +20,8 @@ Each package may only use the ones above it, and the compiler checks this.
 The window, the menu bar and the helper only share files in `~/Library/Application Support/Stoker`.
 
 - `stoker.db` holds what is kept for good: the settings, the repositories, and every finished job with its steps. The window writes the settings, and the helper writes the jobs. The newest 200 jobs also keep their CPU and memory samples, and their logs in `logs/`.
-- `state.json` holds what is true now, such as the runners and the waiting jobs. The helper writes it every few seconds, and nothing is lost when it is deleted.
+- `state.json` holds what is true now, such as the runners and the waiting jobs. The helper writes it every few seconds, and every second while a job runs, and nothing is lost when it is deleted.
+- What Stoker takes of the whole Mac is measured by the window and the menu bar themselves, every second while they are open. `state.json` only has what the helper saw before that.
 - The window writes one file in `orders/` for each request to the helper.
 - The menu bar writes `page` to have the window open at that page.
 - An image build writes how far it is in `images/`.

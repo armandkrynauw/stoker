@@ -76,12 +76,28 @@ pub struct Usage {
     pub looks: Vec<Load> = []
 }
 
-pub const USAGE_SECONDS: i64 = 600
+pub const USAGE_SECONDS: i64 = 120
 
 /// Adds a look and lets go of the old ones.
 pub fn Usage.add(mut u: Usage, look: Load) {
     u.looks.retain { l => l.at > look.at - USAGE_SECONDS && l.at < look.at }
     u.looks.push(look)
+}
+
+/// Adds a look at a job and keeps about `most`, spread evenly over all of it. The newest is always there as it was,
+/// and one before it stands for the highest of the looks around it.
+pub fn add_look(mut load: Vec<Load>, look: Load, most: u64) {
+    load.push(look)
+    let one: i64 = 1
+    while (look.at - load[0].at) / one >= most.to_i64() { one *= 2 }
+    let kept: Vec<Load> = []
+    for i in 0..load.len() {
+        let l = load[i]
+        if i == load.len() - 1 || kept.is_empty() || kept[kept.len() - 1].at / one != l.at / one { kept.push(l); continue }
+        let had = kept[kept.len() - 1]
+        kept[kept.len() - 1] = Load { at: l.at, cpu: std.num.max(had.cpu, l.cpu), memory_mb: std.num.max(had.memory_mb, l.memory_mb) }
+    }
+    load = move kept
 }
 
 /// The newest look, unless the helper has not looked for a while.

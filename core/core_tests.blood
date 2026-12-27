@@ -208,6 +208,21 @@ test "the usage over time holds every peak and has no gaps" (_seed: u64, gaps: [
     assert u.latest(at + 200) is .None
 }
 
+test "a job's looks stay few and evenly spread, and none of the highest is lost" (_seed: u64, gaps: [u8; 48], cpus: [u8; 48]) {
+    let load: Vec<Load> = []
+    let at: i64 = 1_000_000
+    let highest: u64 = 0
+    for i in 0..480u64 {
+        at += (gaps[i % 48] % 5u8).to_i64() + 1
+        let cpu = (cpus[(i + i / 48) % 48] % 100u8).to_u64()
+        highest = std.num.max(highest, cpu)
+        add_look(mut load, Load { at, cpu, memory_mb: i }, 60)
+        assert load.len() <= 62 && load[load.len() - 1] == Load { at, cpu, memory_mb: i }
+        for k in 1..load.len() { assert load[k].at > load[k - 1].at }
+    }
+    assert peak(load).0 == highest && load.len() >= 25
+}
+
 test "jobs of one run stay together, in the order they came" {
     let at = "https://github.com/a/a/actions/runs"
     let a = Job { url: "$at/1/job/10", outcome: .Passed, since: 100, took: 20, ..job(10, "a/a") }

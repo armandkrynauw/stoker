@@ -23,7 +23,7 @@ fn shell(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 
 fn window_draw(_w: ui.app.Main, m: Model, mut v: ui.View<Msg>) { draw(m, mut v) }
 
-fn open_window() -> u8 needs { engine.World, ui.WindowHost, ui.desktop.CredentialHost } {
+fn open_window() -> u8 needs { engine.World, engine.Processes, ui.WindowHost, ui.desktop.CredentialHost } {
     engine.make_home()
     let ended = try { provide { sql.sqlite.Open(engine.database_path(), .{}) } { try { engine.prepare_database()?; run_window(Model { cfg: store.config()? }); "" } catch {
         engine.Trouble { said } => said.clone()
@@ -33,8 +33,10 @@ fn open_window() -> u8 needs { engine.World, ui.WindowHost, ui.desktop.Credentia
     0u8
 }
 
-fn run_window(move m: Model) needs { engine.World, engine.Kept, ui.WindowHost, ui.desktop.CredentialHost } {
+fn run_window(move m: Model) needs { engine.World, engine.Kept, engine.Processes, ui.WindowHost, ui.desktop.CredentialHost } {
+    let meter = engine.Meter {}
     refresh(mut m)
+    measure(mut m, mut meter)
     m.page = asked() ?? m.home()
     engine.install_helper()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
@@ -50,6 +52,7 @@ fn run_window(move m: Model) needs { engine.World, engine.Kept, ui.WindowHost, u
         if !did && engine.now() == shown { continue }
         if asked() is .Some(page) { let _ = r.send(mut m, ui.app.MAIN, .Go(page.clone()), on) }
         refresh(mut m)
+        measure(mut m, mut meter)
         if m.installing && engine.own_age() != age { engine.open_again(); break }
         if m.st.update.offer == .Failed { m.installing = false }
         shown = m.now
@@ -79,6 +82,13 @@ fn refresh(mut m: Model) needs { engine.World, engine.Kept } {
     let repo = match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
     m.script = if repo.is_empty() { "" } else { engine.setup_script(repo) }
     m.log = if m.page is .Job(id) { core.log_part(engine.log_end("job-$id", 400), 30) } else if repo.is_empty() { [] } else { said(engine.log_end("image-${core.slug(repo)}", 60)) }
+}
+
+/// The helper looks at the Mac only every few seconds, so what is open looks for itself.
+fn measure(mut m: Model, mut meter: engine.Meter) needs { engine.World, engine.Processes } {
+    if m.usage.looks.is_empty() { m.usage = m.st.usage.clone() }
+    engine.measure(mut m.usage, mut meter)
+    m.st.usage = m.usage.clone()
 }
 
 /// The last lines of an image's log that say something. Each part of the build ends with a line for Stoker itself.
