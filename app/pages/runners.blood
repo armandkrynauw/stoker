@@ -8,7 +8,6 @@ const GAP: f32 = 12.0
 const RUNNER_H: f32 = 152.0
 const CHART_H: f32 = 52.0
 const USAGE_H: f32 = 92.0
-const USAGE_PARTS: u64 = 60
 
 fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
     frame(mut v, "runners", "Runners", .None, p, { mut v =>
@@ -37,11 +36,12 @@ fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
 fn mac_usage(m: Model, p: Pal, mut v: ui.View<Msg>) {
     let u = m.st.usage
     let now = u.latest(m.now)
-    let past = if now is .Some(_) { u.over_time(m.now, USAGE_PARTS) } else { [] }
+    let past = if now is .Some(_) { u.over_time(m.now, core.USAGE_SECONDS.to_u64()) } else { [] }
+    let from = m.part - core.USAGE_SECONDS.to_f32() + 1.0
     let w = (inner(mut v) - GAP) / 2.0
     v.row("usage", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${core.cores(l.cpu, u.cpus)} of ${u.cpus} cores · ${l.cpu}%" } else { "" }, w, [l.cpu for l in past], 100, USAGE_H, p.fire, p)
-        meter(mut v, "memory", "Memory", if now is .Some(l) { "${core.size(l.memory_mb)} of ${u.memory_mb / 1024} GB" } else { "" }, w, [l.memory_mb for l in past], u.memory_mb, USAGE_H, p.accent, p)
+        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${core.cores(l.cpu, u.cpus)} of ${u.cpus} cores · ${l.cpu}%" } else { "" }, w, USAGE_H, p) { mut v, h => flow(mut v, "area", w, h, [(l.at, l.cpu) for l in past], m.now, from, m.part - LAG, 100, p.fire) }
+        meter(mut v, "memory", "Memory", if now is .Some(l) { "${core.size(l.memory_mb)} of ${u.memory_mb / 1024} GB" } else { "" }, w, USAGE_H, p) { mut v, h => flow(mut v, "area", w, h, [(l.at, l.memory_mb) for l in past], m.now, from, m.part - LAG, u.memory_mb, p.accent) }
     }
 }
 
@@ -94,7 +94,7 @@ fn busy_runner(m: Model, r: core.Runner, j: core.Job, w: f32, p: Pal, mut v: ui.
             line(mut v, "step", if r.phase == .Cancelling { "Cancelling" } else { current(j) }, 12.0, REG, p.text)
         }
         v.space()
-        area(mut v, "cpu", w, CHART_H, [l.cpu for l in j.load], 100, p.fire)
+        job_flow(m, mut v, "cpu", w, CHART_H, [(l.at, l.cpu) for l in j.load], 100, p.fire)
     }
 }
 
@@ -123,7 +123,7 @@ fn runner_row(m: Model, r: core.Runner, j: core.Job, p: Pal, mut v: ui.View<Msg>
             whole(mut v, "n", j.name, 13.0, MED, p.text)
             line(mut v, "where", place(m, j, ""), 12.5, REG, p.soft)
             line(mut v, "s", if r.phase == .Cancelling { "Cancelling" } else { current(j) }, 12.5, REG, p.text)
-            if v.width() >= 900.0 { area(mut v, "cpu", 72.0, 22.0, [l.cpu for l in j.load], 100, p.fire) }
+            if v.width() >= 900.0 { job_flow(m, mut v, "cpu", 72.0, 22.0, [(l.at, l.cpu) for l in j.load], 100, p.fire) }
             right(mut v, "time", core.span(m.now - r.since), 56.0, p.text)
             glyph(mut v, "go", "chevron.right", 9.0, p.soft)
         }

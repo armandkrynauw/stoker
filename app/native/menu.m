@@ -114,3 +114,9 @@ int stoker_menu_wait(uint32_t ms) {
 int stoker_menu_light(void) {
     return [[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameAqua];
 }
+
+int stoker_menu_still(void) {
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return 1;
+    for (NSWindow *w in NSApp.windows) if (w.isVisible && (w.occlusionState & NSWindowOcclusionStateVisible)) return 0;
+    return 1;
+}

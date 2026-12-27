@@ -8,6 +8,9 @@ const JOBS_LISTED: u64 = 100
 /// How many finished jobs of a short list are shown with what they used.
 const JOBS_DRAWN: u64 = 8
 
+/// How often a second a graph that moves is drawn, like in the menu bar. It moves a few pixels a second, so each step is less than one.
+const STEPS: i64 = 12
+
 impl ui.App<Msg> for Model {
     fn draw(m: Model, mut v: ui.View<Msg>) { draw(m, mut v) }
     fn on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut m, msg.clone(), mut cmds) }
@@ -23,7 +26,7 @@ fn shell(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 
 fn window_draw(_w: ui.app.Main, m: Model, mut v: ui.View<Msg>) { draw(m, mut v) }
 
-fn open_window() -> u8 needs { engine.World, engine.Processes, ui.WindowHost, ui.desktop.CredentialHost } {
+fn open_window() -> u8 needs { engine.World, engine.Processes, MenuBar, ui.WindowHost, ui.desktop.CredentialHost } {
     engine.make_home()
     let ended = try { provide { sql.sqlite.Open(engine.database_path(), .{}) } { try { engine.prepare_database()?; run_window(Model { cfg: store.config()? }); "" } catch {
         engine.Trouble { said } => said.clone()
@@ -33,7 +36,7 @@ fn open_window() -> u8 needs { engine.World, engine.Processes, ui.WindowHost, ui
     0u8
 }
 
-fn run_window(move m: Model) needs { engine.World, engine.Kept, engine.Processes, ui.WindowHost, ui.desktop.CredentialHost } {
+fn run_window(move m: Model) needs { engine.World, engine.Kept, engine.Processes, MenuBar, ui.WindowHost, ui.desktop.CredentialHost } {
     let meter = engine.Meter {}
     refresh(mut m)
     measure(mut m, mut meter)
@@ -43,12 +46,17 @@ fn run_window(move m: Model) needs { engine.World, engine.Kept, engine.Processes
     defer r.close()
     r.set_idle_wait_ms(1000)
     let shown = 0i64
+    let drawn = 0i64
     let age = engine.own_age()
     let open = (m.page.clone(), m.only_failed, m.sheet)
     while r.next(mut m, shell, window_draw, on) {
         let did = !m.todo.is_empty() || (m.page.clone(), m.only_failed, m.sheet) != open
         open = (m.page.clone(), m.only_failed, m.sheet)
         for t in std.mem.take(mut m.todo) { carry_out(t, mut m) }
+        let at = engine.millis()
+        let step = if m.moves() { at * STEPS / 1000 } else { drawn }
+        if step != drawn { drawn = step; m.part = (at - m.now * 1000).to_f32() / 1000.0; r.invalidate(ui.app.MAIN) }
+        r.set_idle_wait_ms(if m.moves() { ((step + 1) * 1000 / STEPS - at).to_u64() + 1 } else { 1000 })
         if !did && engine.now() == shown { continue }
         if asked() is .Some(page) { let _ = r.send(mut m, ui.app.MAIN, .Go(page.clone()), on) }
         refresh(mut m)
@@ -71,11 +79,13 @@ fn show_blocked(reason: str) needs { engine.World, ui.WindowHost } {
 /// The page that was chosen in the menu bar.
 fn asked() -> Option<Page> needs { engine.World } { try { .Some(std.json.decode<Page>(engine.page_asked())?) } catch { std.json.Bad { .. } => .None } }
 
-fn refresh(mut m: Model) needs { engine.World, engine.Kept } {
+fn refresh(mut m: Model) needs { engine.World, engine.Kept, MenuBar } {
     m.now = engine.now()
     // What was just clicked stays on screen until the helper has seen it.
     if !engine.orders_wait() { m.st = engine.read_state() }
     m.mac_light = engine.is_light()
+    m.still = MenuBar.still() == 1
+    if m.still { m.part = 1.0 }
     // The menu bar can change them too.
     try { m.cfg = store.config()? } catch { _ => () }
     try { read_jobs(mut m)? } catch { e => m.note = "The finished jobs could not be read. ${engine.database_trouble(e)}" }

@@ -28,6 +28,10 @@ The window, the menu bar and the helper only share files in `~/Library/Applicati
 - A machine is a folder in `machines/`. Its process holds a lock on the `held` file there for as long as it lives, so the helper can find it again after a restart.
 - The start of a runner writes how far it is in `start.json` in that folder.
 
+## Graphs that move
+
+The graphs of the Mac and of running jobs glide in the window. They are drawn on a scale of time, 12 times a second, by Blood on the GPU. The rest of what the window shows is read once a second. Each graph runs a second or three behind, so that its next point is known before it comes into view. Nothing glides while the window is covered or macOS is asked for less motion.
+
 ## The menu bar
 
 `native/menu.m` puts the icon there and `native/panel.m` draws the panel under it. `menu.blood` decides what both say and what a click does. Blood's own `ui` package draws with the GPU, for which macOS gives a program over 100 MB for as long as it draws every second, so the panel is painted without it. Its graphs are painted once a second too, and macOS slides the pictures. The menu bar runs as a process of its own, so that the window can be closed and its memory freed. It ships as an app inside the app, `Contents/Helpers/Stoker.app`. If it were the same app, macOS would take Stoker for open and never show the window.

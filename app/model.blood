@@ -88,6 +88,9 @@ pub struct Model {
     /// Whether macOS is light, whatever the owner chose here.
     mac_light: bool = false
     now: i64 = 0
+    /// How much of the second after `now` is over, for graphs that move. It stays 1 while nothing should move.
+    part: f32 = 1.0
+    still: bool = false
     /// A choice that needs a second click, by its message key.
     sure: str = ""
     only_failed: bool = false
@@ -148,6 +151,16 @@ fn write_limit(l: Limit, mut c: core.Config, repo: str, n: u64) {
 }
 
 pub fn Model.light(m: Model) -> bool { match m.cfg.look { .System => m.mac_light, .Light => true, .Dark => false } }
+
+/// Whether the open page has a graph that moves.
+pub fn Model.moves(m: Model) -> bool {
+    if m.still { return false }
+    match m.page {
+        .Runners => m.st.usage.latest(m.now) is .Some(_)
+        .Job(id) => m.st.runners.any { r => if r.job is .Some(j) { j.id == id } else { false } }
+        _ => false
+    }
+}
 
 /// The helper looks every few seconds, so a longer silence means it is not running.
 pub fn Model.asleep(m: Model) -> bool { m.now > 0 && m.now - m.st.beat > 90 }
