@@ -34,9 +34,9 @@ pub fn Model.sign(m: Model) -> (u64, Alarm, str) {
     (busy, .Fine, if busy == 0 { "Stoker: no job is running" } else if busy == 1 { "Stoker: 1 job is running" } else { "Stoker: $busy jobs are running" })
 }
 
-/// Everything the panel shows. A colour is its red, green, blue and alpha.
+/// Everything the panel shows at the second `at`. A colour is its red, green, blue and alpha.
 @derive(std.Json)
-struct Panel { light: bool, inks: Inks, notice: Vec<Notice>, meters: Vec<Gauge>, lines: Vec<Act>, buttons: Vec<Act> }
+struct Panel { at: i64, light: bool, inks: Inks, notice: Vec<Notice>, meters: Vec<Gauge>, lines: Vec<Act>, buttons: Vec<Act> }
 @derive(std.Json)
 struct Inks { base: Vec<f32>, card: Vec<f32>, raised: Vec<f32>, hover: Vec<f32>, text: Vec<f32>, soft: Vec<f32> }
 /// `notice` and `fix` have one or none.
@@ -75,7 +75,7 @@ fn panel_of(m: Model) -> (Panel, Vec<Msg>) {
     msgs.push(.Go(m.home()))
     if !m.cfg.paused { buttons.push(Act { name: "Pause", act: msgs.len() }); msgs.push(.Pause) }
     let inks = Inks { base: parts(p.base), card: parts(p.card), raised: parts(p.raised), hover: parts(p.hover), text: parts(p.text), soft: parts(p.soft) }
-    (Panel { light: m.light(), inks, notice, meters: gauges(m, p), lines, buttons }, msgs)
+    (Panel { at: m.now, light: m.light(), inks, notice, meters: gauges(m, p), lines, buttons }, msgs)
 }
 
 fn gauges(m: Model, p: Pal) -> Vec<Gauge> {
