@@ -11,7 +11,8 @@ pub enum Move {
 /// How long a spare runner stays before it goes, so back-to-back jobs do not rebuild it.
 pub const SPARE_SECONDS: i64 = 60
 
-struct Tally { repo: str, spare: Vec<u64>, short: u64 = 0 }
+/// `taking` counts the runners that have a job of which GitHub has yet to say which one.
+struct Tally { repo: str, spare: Vec<u64>, short: u64 = 0, taking: u64 = 0 }
 
 fn tally(repo: str, mut all: Vec<Tally>) -> u64 {
     for i in 0..all.len() { if all[i].repo == repo { return i } }
@@ -34,6 +35,9 @@ pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now:
         } else if r.phase == .Ready || r.phase == .Starting {
             let t = tally(r.repo, mut all)
             all[t].spare.push(i)
+        } else if r.phase == .Busy && r.job is .None {
+            let t = tally(r.repo, mut all)
+            all[t].taking += 1
         }
     }
     if c.paused { return steps }
@@ -43,7 +47,7 @@ pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now:
     for j in waiting {
         if !c.has(j.repo) { continue }
         let t = tally(j.repo, mut all)
-        if all[t].short < all[t].spare.len() { all[t].short += 1 } else { wanted.push(j.repo.clone()) }
+        if all[t].taking > 0 { all[t].taking -= 1 } else if all[t].short < all[t].spare.len() { all[t].short += 1 } else { wanted.push(j.repo.clone()) }
     }
     let unmet = wanted.len()
     for t in all {
@@ -75,8 +79,11 @@ pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now:
 /// Whether later jobs may use what this run downloaded. A pull request runs code that nobody has merged,
 /// so it reads the kept downloads but never changes them.
 pub fn may_keep(event: str, branch: str, main: str) -> bool {
-    !main.is_empty() && branch == main && (event == "push" || event == "schedule" || event == "workflow_dispatch")
+    !main.is_empty() && branch == main && runs_merged(event)
 }
+
+/// Whether a run that was started by `event` can run merged code. A pull request's cannot.
+pub fn runs_merged(event: str) -> bool { event == "push" || event == "schedule" || event == "workflow_dispatch" }
 
 /// The lowest share of the CPUs that no runner uses.
 pub fn free_slot(runners: Vec<Runner>) -> u64 {
