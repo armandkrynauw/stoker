@@ -142,3 +142,17 @@ test "only a page with a graph of something that runs now is drawn over and over
     m.still = true
     assert !m.moves()
 }
+
+test "the time that graphs are drawn at never goes back" {
+    let m = Model {}
+    let last: f32 = 0.0
+    for i in 0..60i64 {
+        m.set_clock(7_000 + i * 83)
+        let at = m.now.to_f32() + m.part
+        assert at > last && at - last < 7.1
+        last = at
+    }
+    m.still = true
+    m.set_clock(12_345)
+    assert m.now == 12 && m.part == 1.0
+}
