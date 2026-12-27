@@ -1,0 +1,207 @@
+/// Stoker in the menu bar: an icon that says whether jobs run, and a small panel under it.
+namespace stoker
+
+pub extern service MenuBar {
+    fn start() = "stoker_menu_start"
+    fn show(lit: i32, alarm: i32, number: [u8], about: [u8]) = "stoker_menu_show"
+    fn mark(open: i32) = "stoker_menu_open"
+    fn next(mut place: [f32]) -> i32 = "stoker_menu_next"
+    fn light() -> i32 = "stoker_menu_light"
+}
+
+const PANEL_W: f32 = 320.0
+const EDGE: f32 = 12.0
+const ROUND: f32 = 14.0
+const LINE_H: f32 = 34.0
+const METER_H: f32 = 76.0
+const FOOT_H: f32 = 28.0
+const LISTED: u64 = 5
+/// How often the icon is looked at again while the panel is closed.
+const REST_MS: u64 = 2000
+
+/// `x` and `y` are where the panel hangs, and `left` and `right` the edges of that screen.
+pub struct Menu {
+    m: Model
+    open: bool = false
+    x: f32 = 0.0, y: f32 = 0.0, left: f32 = 0.0, right: f32 = 0.0
+    /// The page that was clicked, for the window to open.
+    leave: Option<Page> = .None
+}
+
+/// What the icon's colour says: nothing, that new jobs wait, or that something is wrong. `native/menu.m` has the same list.
+@derive(Copy, Eq)
+pub enum Alarm { Fine, Waits, Broken }
+
+/// How many jobs run, what the icon warns of, and both in words.
+pub fn Model.sign(m: Model) -> (u64, Alarm, str) {
+    let busy = 0u64
+    for r in m.st.runners { if r.job is .Some(_) { busy += 1 } }
+    let waits = m.cfg.paused || m.st.problem.is_empty()
+    if m.trouble() is .Some(t) { return (busy, if waits && !m.asleep() { .Waits } else { .Broken }, "Stoker: ${t.title}") }
+    (busy, .Fine, if busy == 0 { "Stoker: no job is running" } else if busy == 1 { "Stoker: 1 job is running" } else { "Stoker: $busy jobs are running" })
+}
+
+/// Known before anything is drawn, because the panel is as tall as what is in it.
+fn text_height(t: Trouble) -> f32 { if t.text.len() > 44 { 34.0 } else { 17.0 } }
+fn notice_height(t: Trouble) -> f32 { EDGE * 2.0 + 21.0 + text_height(t) + if t.fix is .Some(_) { 35.0 } else { 0.0 } }
+
+fn panel_height(m: Model) -> f32 {
+    let jobs = m.unfinished().len()
+    let lines = if jobs > LISTED { LISTED + 1 } else { std.num.max(jobs, 1) }
+    let h = EDGE * 4.0 + METER_H + lines.to_f32() * LINE_H + FOOT_H
+    if m.trouble() is .Some(t) { h + EDGE + notice_height(t) } else { h }
+}
+
+fn draw_panel(m: Model, mut v: ui.View<Msg>) {
+    let p = palette(m.light())
+    v.col("menu", ui.Box { style: v.style(ui.Style { bg: .Some(p.base), color: .Some(p.text), pad: ui.Insets.all(EDGE) }), w: .Fill, h: .Fill, gap: EDGE }) { mut v =>
+        if m.trouble() is .Some(t) { panel_notice(t, p, mut v) }
+        panel_usage(m, p, mut v)
+        panel_jobs(m, p, mut v)
+        v.row("foot", ui.Box { h: .Fixed(FOOT_H), gap: 8.0, align: .Center }) { mut v =>
+            press(mut v, "open", "Open Stoker", p, .Go(m.home()))
+            v.space()
+            if !m.cfg.paused { press(mut v, "pause", "Pause", p, .Pause) }
+        }
+    }
+}
+
+fn panel_notice(t: Trouble, p: Pal, mut v: ui.View<Msg>) {
+    v.col("notice", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, pad: ui.Insets.all(EDGE) }), h: .Fixed(notice_height(t)), gap: 3.0 }) { mut v =>
+        line(mut v, "title", t.title, 12.5, SEMI, p.text)
+        v.text_box("text", t.text, .Fill, .Fixed(text_height(t)), v.style(ui.Style { font: ui.Font.sized(12.0, REG), color: .Some(p.soft) }))
+        if t.fix is .Some((name, msg)) { v.row("do", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v => press(mut v, "fix", name, p, msg.clone()) } }
+    }
+}
+
+fn panel_usage(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let u = m.st.usage
+    let now = u.latest(m.now)
+    let past = if now is .Some(_) { u.over_time(m.now, USAGE_PARTS) } else { [] }
+    let w = (PANEL_W - EDGE * 2.0 - 8.0) / 2.0
+    v.row("usage", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${l.cpu}%" } else { "" }, w, [l.cpu for l in past], 100, METER_H, p.fire, p)
+        meter(mut v, "memory", "Memory", if now is .Some(l) { core.size(l.memory_mb) } else { "" }, w, [l.memory_mb for l in past], u.memory_mb, METER_H, p.accent, p)
+    }
+}
+
+/// The running jobs and then the waiting ones.
+fn panel_jobs(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let jobs = m.unfinished()
+    jobs.sort_by { a, b => (a.outcome == .Waiting).cmp(b.outcome == .Waiting) }
+    v.col("jobs", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }), h: .Hug }) { mut v =>
+        if jobs.is_empty() { v.row("none", ui.Box { h: .Fixed(LINE_H), align: .Center, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => say(mut v, "t", "No job is running", 12.5, REG, p.soft) } }
+        for i in 0..std.num.min(jobs.len(), LISTED) {
+            let j = jobs[i]
+            panel_line(mut v, i, p, .Go(.Job(j.id))) { mut v =>
+                outcome_glyph(mut v, j.outcome, p)
+                line(mut v, "n", j.name, 12.5, MED, p.text)
+                right(mut v, "time", if j.outcome == .Waiting { "waiting" } else { took(m, j) }, 60.0, p.soft)
+            }
+        }
+        if jobs.len() > LISTED { panel_line(mut v, LISTED, p, .Go(.Runners)) { mut v => line(mut v, "n", "Show ${jobs.len() - LISTED} more", 12.5, REG, p.soft) } }
+    }
+}
+
+fn panel_line(mut v: ui.View<Msg>, i: u64, p: Pal, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(4.0) }), h: .Fixed(LINE_H) }) { mut v =>
+        v.on_click(move msg)
+        ringed(mut v, 10.0, ui.Insets.xy(EDGE - 4.0, 0.0)) { mut v =>
+            body(mut v)
+            glyph(mut v, "go", "chevron.right", 9.0, p.soft)
+        }
+    }
+}
+
+impl ui.App<Msg> for Menu {
+    fn draw(s: Menu, mut v: ui.View<Msg>) { menu_draw(ui.app.MAIN, s, mut v) }
+    fn on(mut s: Menu, msg: Msg, mut cmds: ui.Cmds<Msg>) { menu_on(mut s, msg.clone(), mut cmds) }
+}
+
+fn menu_shell(s: Menu, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    if !s.open { return }
+    let h = panel_height(s.m)
+    let x = std.num.clamp(s.x - PANEL_W / 2.0, s.left + 8.0, s.right - PANEL_W - 8.0)
+    sh.window_with(ui.app.MAIN, "Stoker", ui.app.WindowSpec {
+        kind: .FloatingPanel { size: ui.app.Size.new(PANEL_W, h), origin: .Some(ui.app.Point.new(x, s.y - h - 6.0)) }
+        theme: if s.m.light() { .Light } else { .Dark }
+        capacity: 1000
+    })
+    sh.on_close(.Find(false))
+}
+
+fn menu_draw(_w: ui.app.Main, s: Menu, mut v: ui.View<Msg>) {
+    v.key(.Escape, ui.Mods {}, .Find(false))
+    draw_panel(s.m, mut v)
+}
+
+/// A page opens in the window, and closing is the only other thing that a panel does differently.
+fn menu_on(mut s: Menu, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Go(page) => { s.leave = .Some(move page); s.open = false }
+        .Find(_) => s.open = false
+        other => on(mut s.m, move other, mut cmds)
+    }
+}
+
+fn open_menu() -> u8 needs { engine.World, ui.WindowHost, MenuBar, ui.desktop.CredentialHost } {
+    engine.make_home()
+    let lock = try { std.sys.Fs.lock_path_within(engine.menu_lock(), std.time.seconds(2))? } catch { std.sys.IoError { .. } => return 0u8 }
+    defer lock.release()
+    try { provide { sql.sqlite.Open(engine.database_path(), .{}) } { try { engine.prepare_database()?; run_menu(); 0u8 } catch { _ => 1u8 } } } catch { _ => 1u8 }
+}
+
+fn run_menu() needs { engine.World, engine.Kept, ui.WindowHost, MenuBar, ui.desktop.CredentialHost } {
+    let s = Menu { m: Model {} }
+    let age = engine.own_age()
+    let place: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    MenuBar.start()
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    let round = false
+    look_again(mut s.m)
+    while r.next(mut s, menu_shell, menu_draw, menu_on) {
+        // Each panel is a new window.
+        if !s.open { round = false } else if !round { let _ = r.with_window(ui.app.MAIN) { mut w => round = w.set_glass(ui.GlassKnobs { glass_opacity: 0.0, frost_opacity: 1.0, ..ui.GlassKnobs.glass(.Regular, ROUND) }) } }
+        let was = s.m.now
+        let asked = !s.m.todo.is_empty()
+        for t in std.mem.take(mut s.m.todo) { if t == .Save { keep_pause(s.m.cfg.paused) } else { carry_out(t, mut s.m) } }
+        if std.mem.take(mut s.leave) is .Some(page) { engine.open_window(std.json.encode(page)) }
+        let clicked = MenuBar.next(mut place)
+        // The icon can move while the panel is open. The panel then stays where it is.
+        if !s.open {
+            s.x = place[0]
+            s.y = place[1]
+            s.left = place[2]
+            s.right = place[3]
+        }
+        if clicked == 1 { s.open = !s.open } else if clicked == 2 { s.open = false }
+        if s.open { r.set_idle_wait_ms(500) } else { r.set_idle_wait_ms(REST_MS) }
+        MenuBar.mark(if s.open { 1 } else { 0 })
+        if !asked && engine.now() == was { continue }
+        look_again(mut s.m)
+        if !s.m.cfg.menu || engine.is_gone(age) { break }
+        r.invalidate(ui.app.MAIN)
+    }
+}
+
+/// Reads what the helper last wrote down, and shows it in the icon.
+fn look_again(mut m: Model) needs { engine.World, engine.Kept, MenuBar } {
+    m.now = engine.now()
+    m.st = engine.read_state()
+    m.mac_light = MenuBar.light() == 1
+    try { m.cfg = store.config()? } catch { _ => () }
+    let (busy, alarm, about) = m.sign()
+    let number = if busy > 0 { "$busy" } else { "" }
+    MenuBar.show(if busy > 0 { 1 } else { 0 }, match alarm { .Fine => 0, .Waits => 1, .Broken => 2 }, std.bytes.of_str(number), std.bytes.of_str(about))
+}
+
+/// The window may have changed the other settings a moment ago.
+fn keep_pause(paused: bool) needs { engine.Kept } {
+    try {
+        let c = store.config()?
+        c.paused = paused
+        store.keep_config(c)?
+    } catch { _ => () }
+}

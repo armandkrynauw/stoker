@@ -1,7 +1,7 @@
 /// The database's shape, one version at a time. A released version never changes: add the next one instead.
 namespace store
 
-const MIGRATIONS: [sql.Migration; 1] = [
+const MIGRATIONS: [sql.Migration; 2] = [
     sql.Migration { version: 1, name: "settings, repositories and jobs", up: r#"
         create table settings (
             id integer primary key check (id = 1),
@@ -50,9 +50,10 @@ const MIGRATIONS: [sql.Migration; 1] = [
             primary key (job, at)
         );
     "# },
+    sql.Migration { version: 2, name: "the menu bar", up: "alter table settings add column menu_bar integer not null default 1;" },
 ]
 
-pub const NEWEST: i64 = 1
+pub const NEWEST: i64 = 2
 
 /// The version of the open database, or 0 for an empty one.
 pub fn version() -> i64 needs { sql.Db } fails { sql.Error } {

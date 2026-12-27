@@ -31,6 +31,41 @@ pub fn log_end(name: str, most: u64) -> Vec<str> needs { World } {
     [l.clone() for l in end.trim_end().lines()]
 }
 
+/// Opens the window, at a page if one is given, or brings it to the front. A copy with a folder of its own opens on that folder.
+pub fn open_window(page: str) needs { World } {
+    std.sys.Fs.write_atomic("${home()}/page", page) ?? ()
+    let args: Vec<str> = if std.sys.Env.var("STOKER_HOME") is .Some(own) { ["--env", "STOKER_HOME=$own"] } else { [] }
+    args.push(app_folder())
+    let _ = run("/usr/bin/open", args) ?? ""
+}
+
+/// The page that `open_window` asked for since the last look, or empty.
+pub fn page_asked() -> str needs { std.sys.Fs, std.sys.Env } {
+    let path = "${home()}/page"
+    let page = std.sys.Fs.read_text(path) ?? ""
+    if !page.is_empty() { std.sys.Fs.remove(path) ?? () }
+    page
+}
+
+/// What shows in the menu bar locks this path for as long as it runs. The helper takes the lock for a moment to see whether it does.
+pub fn menu_lock() -> str needs { std.sys.Env } { "${home()}/menu" }
+
+/// Whether what shows in the menu bar should stop: a new version took its place, or Stoker was uninstalled.
+pub fn is_gone(age: i64) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } { own_age() != age || !(std.sys.Fs.exists(home()) ?? true) }
+
+const MENU_AGAIN: i64 = 30
+
+/// Puts Stoker in the menu bar if it is not there. Only an installed app does this.
+fn show_in_menu(mut m: Memory) needs { World } {
+    let program = "${app_folder()}$MENU$INSIDE"
+    if now() - m.menu_at < MENU_AGAIN || std.sys.Env.var("STOKER_HOME") is .Some(_) || !(std.sys.Fs.exists(program) ?? false) { return }
+    let lock = try { std.sys.Fs.try_lock_path(menu_lock())? } catch { std.sys.IoError { .. } => return }
+    let .Some(free) = move lock else { return }
+    free.release()
+    m.menu_at = now()
+    let _ = run("/bin/sh", ["-c", "nohup \"$$0\" menu >/dev/null 2>&1 &", program]) ?? ""
+}
+
 const AGENT: str = "local.stoker.helper"
 
 /// Registers the helper with macOS, which starts it at login and again whenever it stops. Only an installed app does this.

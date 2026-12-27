@@ -12,5 +12,8 @@ Package {
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
-    ffi: Ffi {}
+    ffi: Ffi {
+        symbols: ["stoker_menu_*"]
+        macos: Link { c_sources: ["native/menu.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit"] }
+    }
 }

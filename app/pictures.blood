@@ -1,12 +1,13 @@
 /// Pictures of the window with made-up data, for checking its layout.
 namespace stoker
 
-/// Arguments: the file to write, then the page (`jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
+/// Arguments: the file to write, then the page (`menu` for the panel in the menu bar, `jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
 /// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall`, `short`, `click=x,y`,
 /// `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times`, `ctrl=keys` or `wheel=points`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
     ready(mut m)
+    if args.contains("menu") { return shoot_menu(m, args[0]) }
     let wide: f32 = if args.contains("narrow") { 780.0 } else if args.contains("wide") { 1500.0 } else { WIDE }
     let tall: f32 = if args.contains("tall") { 1100.0 } else if args.contains("short") { 480.0 } else { TALL }
     let sh = ui.Window.open(wide, tall, "Stoker", if m.light() { .Light } else { .Dark }, .Headless {})
@@ -55,6 +56,22 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let last = w.step_host(m, mut sh)
     let _ = sh.present_offscreen(mut w, last, false)
     let ok = sh.screenshot(args[0])
+    sh.close()
+    if ok { 0u8 } else { 3u8 }
+}
+
+/// The panel in the menu bar.
+fn shoot_menu(m: Model, file: str) -> u8 needs { ui.WindowHost } {
+    let h = panel_height(m)
+    let s = Menu { m: m.clone() }
+    let sh = ui.Window.open(PANEL_W, h, "Stoker", if m.light() { .Light } else { .Dark }, .Headless {})
+    if !sh.is_open() { return 2u8 }
+    let w = ui.Scene.open<Msg>(1000, PANEL_W, h)
+    w.prefer(.Instant)
+    w.input(mut s, .Tick { now_ns: 500_000_000 })
+    let all = w.step_host(s, mut sh)
+    let _ = sh.present_offscreen(mut w, all, false)
+    let ok = sh.screenshot(file)
     sh.close()
     if ok { 0u8 } else { 3u8 }
 }

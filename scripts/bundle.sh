@@ -10,12 +10,13 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 blood build stoker.main --release -o "$app/Contents/MacOS/stoker"
 cp assets/icon/AppIcon.icns "$app/Contents/Resources/"
-cat > "$app/Contents/Info.plist" <<XML
+plist() { # $1: the app, $2: its identifier, $3: what else it says
+cat > "$1/Contents/Info.plist" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Stoker</string>
-<key>CFBundleIdentifier</key><string>local.stoker</string>
+<key>CFBundleIdentifier</key><string>$2</string>
 <key>CFBundleExecutable</key><string>stoker</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
@@ -23,10 +24,19 @@ cat > "$app/Contents/Info.plist" <<XML
 <key>StokerReleases</key><string>$from</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+$3
 </dict></plist>
 XML
+}
+plist "$app" local.stoker ""
+# What shows in the menu bar is an app of its own, so that opening Stoker opens the window while it runs.
+menu="$app/Contents/Helpers/Stoker.app"
+mkdir -p "$menu/Contents"
+cp -R "$app/Contents/MacOS" "$app/Contents/Resources" "$menu/Contents/"
+plist "$menu" local.stoker.menu "<key>LSUIElement</key><true/>"
 # A certificate keeps the app's identity the same between builds, so the Keychain does not ask again after an update.
 who="${SIGN_WITH:-$(security find-identity -v -p codesigning | awk 'NR==1 && $2 ~ /^[0-9A-F]{40}$/ {print $2}')}"
+codesign -s "${who:--}" -f "$menu"
 codesign -s "${who:--}" -f --entitlements scripts/stoker.entitlements "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 [ "$("$app/Contents/MacOS/stoker" version)" = "$version" ]

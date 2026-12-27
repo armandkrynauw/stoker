@@ -4,11 +4,16 @@ namespace engine
 const PACKAGE: str = "Stoker.zip"
 const LOOK_SECONDS: i64 = 3600
 
+const INSIDE: str = "/Contents/MacOS/stoker"
+/// What shows in the menu bar is an app inside the app, so that opening Stoker still opens its window.
+const MENU: str = "/Contents/Helpers/Stoker.app"
+
 /// The app this program is part of, or empty for a development copy.
 fn app_folder() -> str needs { std.os.Libc } {
     let me = self_path()
-    let inside = "/Contents/MacOS/stoker"
-    if me.ends_with(".app$inside") { me[0..me.len() - inside.len()].clone() } else { "" }
+    if !me.ends_with(".app$INSIDE") { return "" }
+    let app = me[0..me.len() - INSIDE.len()].clone()
+    if app.ends_with(".app$MENU") { app[0..app.len() - MENU.len()].clone() } else { app }
 }
 
 fn version_of(app: str) -> str needs { std.sys.Process } { written_in(app, "CFBundleShortVersionString") }
