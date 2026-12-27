@@ -9,6 +9,9 @@ fn read_image(repo: str) -> core.Image needs { std.sys.Fs, std.sys.Env } { read<
 /// Tells whether an image was made by these scripts, so a new version of Stoker makes a new image too.
 fn recipe(repo: str) -> u64 needs { std.sys.Fs, std.sys.Env } { mark("$FIRST_START$PROVISION$TIDY${setup_script(repo)}") }
 
+/// The machine that an image is made in.
+fn draft_of(repo: str) -> str { "image-${core.slug(repo)}" }
+
 /// Whether a build of this repository's image runs or waits for its turn.
 fn builds(repo: str) -> bool needs { World } {
     let lock = try { std.sys.Fs.try_lock_path(image_path(repo))? } catch { std.sys.IoError { .. } => return false }
@@ -28,7 +31,7 @@ pub fn build_image(repo: str) -> u8 needs { World } {
     save(image_path(repo), image)
     let log = log_path("image-${core.slug(repo)}")
     std.sys.write_text(log, "") ?? ()
-    let draft = "image-${core.slug(repo)}"
+    let draft = draft_of(repo)
     let ok = try { image.version = build(mut image, draft, script, log)?; true } catch {
         Trouble { said } => { let _ = run("/bin/sh", ["-c", "printf '\\n%s\\n' \"$$1\" >> \"$$0\"", log, said]) ?? ""; false }
     }
