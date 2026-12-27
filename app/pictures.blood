@@ -173,6 +173,7 @@ fn sample(args: Vec<str>) -> Model {
     if args.contains("hold") { m.st.hold = "On battery" }
     let quiet = args.contains("quiet")
     m.st.usage = core.Usage { cpus: 12, memory_mb: 36864, looks: [core.Load { at: at - 119 + i.to_i64(), cpu: if quiet || i < 45 { i % 3 / 2 } else { 14 + (i * 7 + i / 5 * 11) % 23 }, memory_mb: if quiet || i < 45 { 310 } else { std.num.min(7400, 900 + (i - 45) * 130) + i * 37 % 160 } } for i in 0..120u64] }
+    m.st.usage.mac = [core.Load { at: l.at, cpu: l.cpu + 9 + (l.at % 17 * 5 % 13).to_u64(), memory_mb: l.memory_mb + 14200 + (l.at % 23 * 40).to_u64() } for l in m.st.usage.looks]
     if quiet { return m }
     m.st.runners = [
         core.Runner { name: "run-1", repo: SHOP, slot: 0, github: 1, phase: .Busy, since: at - 74, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(if args.contains("long") { 170 } else { 34 }, 1), ..sample_job(7, "test", SHOP, "keep-names-on-screen", .Running, 74, 0, 7) }) }

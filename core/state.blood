@@ -66,7 +66,7 @@ pub struct Runner {
 @derive(std.Json, Eq, Copy)
 pub enum Build { Missing, Building, Ready, Failed }
 
-/// What Stoker takes of the Mac, with everything it runs.
+/// What Stoker takes of the Mac, with everything it runs, and what all programs take together.
 @derive(std.Json, Eq)
 pub struct Usage {
     /// What the Mac has.
@@ -74,16 +74,25 @@ pub struct Usage {
     pub memory_mb: u64 = 0
     /// The looks of the last `USAGE_SECONDS` and the one before them, with `cpu` as a share of all its CPUs.
     pub looks: Vec<Load> = []
+    /// The same for the whole Mac, with Stoker in it.
+    pub mac: Vec<Load> = []
 }
 
 pub const USAGE_SECONDS: i64 = 120
 
+/// Adds a look at Stoker and one at the whole Mac. They are measured in different ways, so the Mac's can come out a little
+/// lower, but the whole never reads as less than a part of it.
+pub fn Usage.add(mut u: Usage, look: Load, mac: Load) {
+    keep_look(mut u.looks, look)
+    keep_look(mut u.mac, Load { at: mac.at, cpu: std.num.max(mac.cpu, look.cpu), memory_mb: std.num.max(mac.memory_mb, look.memory_mb) })
+}
+
 /// Adds a look and lets go of the old ones. The last of those stays, because it says how a graph starts until the look after it.
-pub fn Usage.add(mut u: Usage, look: Load) {
+fn keep_look(mut looks: Vec<Load>, look: Load) {
     let start: i64 = 0
-    for l in u.looks { if l.at <= look.at - USAGE_SECONDS { start = std.num.max(start, l.at) } }
-    u.looks.retain { l => l.at >= start && l.at < look.at }
-    u.looks.push(look)
+    for l in looks { if l.at <= look.at - USAGE_SECONDS { start = std.num.max(start, l.at) } }
+    looks.retain { l => l.at >= start && l.at < look.at }
+    looks.push(look)
 }
 
 /// Adds a look at a job and keeps about `most`, spread evenly over all of it. The newest is always there as it was,
@@ -109,9 +118,9 @@ pub fn Usage.latest(u: Usage, now: i64) -> Option<Load> {
     if now - l.at < 90 { .Some(l) } else { .None }
 }
 
-/// The last `USAGE_SECONDS` in `parts` of the same length, each with the highest look in it. A part without one
+/// The last `USAGE_SECONDS` of `looks` in `parts` of the same length, each with the highest look in it. A part without one
 /// repeats the part before it, because the helper looks less often while machines start.
-pub fn Usage.over_time(u: Usage, now: i64, parts: u64) -> Vec<Load> {
+pub fn over_time(looks: Vec<Load>, now: i64, parts: u64) -> Vec<Load> {
     let one = USAGE_SECONDS / parts.to_i64()
     let end = now / one * one + one
     let out = [Load { at: end - (parts - i).to_i64() * one, cpu: 0, memory_mb: 0 } for i in 0..parts]
@@ -119,8 +128,8 @@ pub fn Usage.over_time(u: Usage, now: i64, parts: u64) -> Vec<Load> {
     let next: u64 = 0
     for part in mut out {
         let any = false
-        while next < u.looks.len() && u.looks[next].at < part.at + one {
-            let l = u.looks[next]
+        while next < looks.len() && looks[next].at < part.at + one {
+            let l = looks[next]
             next += 1
             if l.at < part.at { had = l; continue }
             had = if any { Load { at: l.at, cpu: std.num.max(had.cpu, l.cpu), memory_mb: std.num.max(had.memory_mb, l.memory_mb) } } else { l }
