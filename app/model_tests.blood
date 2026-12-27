@@ -128,3 +128,17 @@ test "each thing in the menu bar's panel does what it says" {
     let (paused, does) = panel_of(m)
     assert paused.buttons.len() == 1 && does[paused.notice[0].fix[0].act] == .Pause
 }
+
+test "only a page with a graph of something that runs now is drawn over and over" {
+    let m = Model { now: 100, st: core.State { usage: core.Usage { cpus: 8, memory_mb: 16384, looks: [core.Load { at: 99, cpu: 5, memory_mb: 300 }] }, runners: [core.Runner { name: "a", repo: "a/b", phase: .Busy, job: .Some(core.Job { id: 9, repo: "a/b", name: "job 9", outcome: .Running }) }] } }
+    assert m.moves()
+    m.page = .Job(9)
+    assert m.moves()
+    m.page = .Job(8)
+    assert !m.moves()
+    m.page = .Settings(.General)
+    assert !m.moves()
+    m.page = .Runners
+    m.still = true
+    assert !m.moves()
+}

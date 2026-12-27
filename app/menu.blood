@@ -9,6 +9,8 @@ pub extern service MenuBar {
     fn panel(said: [u8]) = "stoker_menu_panel"
     fn picture(said: [u8], path: [u8]) -> i32 = "stoker_menu_picture"
     fn light() -> i32 = "stoker_menu_light"
+    /// Whether nothing should move: macOS is asked for less motion, or no window of this program can be seen.
+    fn still() -> i32 = "stoker_menu_still"
 }
 
 const LISTED: u64 = 5

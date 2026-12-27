@@ -32,14 +32,68 @@ fn area(mut v: ui.View<Msg>, key: str, w: f32, h: f32, values: Vec<u64>, cap: u6
 
 fn top(share: f32, h: f32) -> f32 { h - 1.0 - share * (h - 3.0) }
 
+/// How far a graph that moves runs behind, in seconds, so that its next point is there before it comes into view: what the
+/// window measures itself, and what the helper measures and writes down.
+const LAG: f32 = 1.1
+const JOB_LAG: f32 = 3.0
+/// A canvas draws 128 triangles, so a graph that moves is drawn on this many beside each other.
+const SLICES: u64 = 3
+const FLOW_POINTS: u64 = 120
+
+/// Draws `looks` on a scale of time from `from` to `to`, in seconds after `now`. Both ends can lie between two looks, so the graph can move by less than one.
+fn flow(mut v: ui.View<Msg>, key: str, w: f32, h: f32, looks: Vec<(i64, u64)>, now: i64, from: f32, to: f32, cap: u64, ink: ui.Color) {
+    let each = (looks.len() + FLOW_POINTS - 1) / FLOW_POINTS
+    let wide = std.num.max(1.0, to - from)
+    let points: Vec<ui.canvas.Pt> = []
+    for i in 0..looks.len() {
+        let (at, value) = looks[i]
+        let y = top(std.num.min(1.0, value.to_f32() / std.num.max(1, cap).to_f32()), h)
+        // The highest of every few looks stands for all of them, but the newest are drawn as they are.
+        if i % each == 0 || i / each == looks.len() / each { points.push(ui.canvas.Pt { x: ((at - now).to_f32() - from) / wide * w, y }) }
+        else { points[points.len() - 1].y = std.num.min(points[points.len() - 1].y, y) }
+    }
+    if points.len() < 2 { return }
+    // Until the next look comes, the last one holds.
+    let last = points[points.len() - 1]
+    if last.x < w { points.push(ui.canvas.Pt { x: w, y: last.y }) }
+    let fill = ink.with_alpha(0.13)
+    let stroke = ui.canvas.StrokeStyle { width: 1.5, ink }
+    let slice = w / SLICES.to_f32()
+    let shown = [i for i in 0..points.len() - 1 if points[i + 1].x > -2.0 && points[i].x < w + 2.0]
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        for part in 0..SLICES {
+            v.col_ix(part, ui.Box { w: .Fixed(slice), h: .Fixed(h) }) { mut v =>
+                v.canvas_static("part", ui.Size { w: slice, h }) { mut c =>
+                    // Each may draw over all of the graph. A cut between them would show as a line.
+                    let left = part.to_f32() * slice
+                    c.set_clip(ui.Rect.new(0.0 - left, 0.0, w, h))
+                    for n in shown.len() * part / SLICES..shown.len() * (part + 1) / SLICES {
+                        let a = points[shown[n]].translate(0.0 - left, 0.0)
+                        let b = points[shown[n] + 1].translate(0.0 - left, 0.0)
+                        let (c0, c1) = (ui.canvas.Pt { x: a.x, y: h }, ui.canvas.Pt { x: b.x, y: h })
+                        c.tri_solid(a, b, c0, fill, 0u32)
+                        c.tri_solid(b, c1, c0, fill, 0u32)
+                        c.line(a, b, stroke)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How a job that still runs uses its machine: all of it so far, up to `JOB_LAG` ago.
+fn job_flow(m: Model, mut v: ui.View<Msg>, key: str, w: f32, h: f32, looks: Vec<(i64, u64)>, cap: u64, ink: ui.Color) {
+    if looks.len() > 1 { flow(mut v, key, w, h, looks, m.now, (looks[0].0 - m.now).to_f32(), m.part - JOB_LAG, cap, ink) } else { v.spacer(key, .Fixed(w), .Fixed(h)) }
+}
+
 /// What is used now, over how that changed.
-fn meter(mut v: ui.View<Msg>, key: str, name: str, value: str, w: f32, values: Vec<u64>, cap: u64, h: f32, ink: ui.Color, p: Pal) {
+fn meter(mut v: ui.View<Msg>, key: str, name: str, value: str, w: f32, h: f32, p: Pal, graph: |mut ui.View<Msg>, f32| -> ()) {
     v.col(key, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }), w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         v.row("words", ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 0.0 } }) { mut v =>
             line(mut v, "n", name, 13.0, MED, p.text)
             say(mut v, "v", value, 12.5, REG, p.soft)
         }
         v.space()
-        area(mut v, "area", w, h - 48.0, values, cap, ink)
+        graph(mut v, h - 48.0)
     }
 }

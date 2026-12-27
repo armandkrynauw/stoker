@@ -19,7 +19,7 @@ fn job_page(m: Model, id: u64, p: Pal, mut v: ui.View<Msg>) {
         facts(m, j, p, mut v)
         // What went wrong comes first; for any other job, how it is going.
         if j.outcome == .Failed { log(m, p, mut v) }
-        if j.load.len() > 1 { usage(j, p, mut v) }
+        if j.load.len() > 1 { usage(m, j, p, mut v) }
         if !j.steps.is_empty() { steps(m, j, p, mut v) }
         if j.outcome != .Failed { log(m, p, mut v) }
     }
@@ -52,16 +52,21 @@ fn fact(mut v: ui.View<Msg>, name: str, value: str, ink: ui.Color, p: Pal) {
     }
 }
 
-fn usage(j: core.Job, p: Pal, mut v: ui.View<Msg>) {
+fn usage(m: Model, j: core.Job, p: Pal, mut v: ui.View<Msg>) {
     let w = (inner(mut v) - GAP) / 2.0
     let limit = std.num.max(1, j.memory_gb) * 1024
     let (cpu, memory) = core.peak(j.load)
     let last = j.load[j.load.len() - 1]
     let live = j.outcome == .Running
     v.row("usage", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-        meter(mut v, "cpu", "CPU", cpu_words(if live { last.cpu } else { cpu }, j.cpus, live), w, [l.cpu for l in j.load], 100, 132.0, p.fire, p)
-        meter(mut v, "memory", "Memory", "${if live { core.size(last.memory_mb) } else { "at most ${core.size(memory)}" }} of ${j.memory_gb} GB", w, [l.memory_mb for l in j.load], limit, 132.0, p.accent, p)
+        meter(mut v, "cpu", "CPU", cpu_words(if live { last.cpu } else { cpu }, j.cpus, live), w, 132.0, p) { mut v, h => load_graph(m, j, mut v, w, h, [(l.at, l.cpu) for l in j.load], 100, p.fire) }
+        meter(mut v, "memory", "Memory", "${if live { core.size(last.memory_mb) } else { "at most ${core.size(memory)}" }} of ${j.memory_gb} GB", w, 132.0, p) { mut v, h => load_graph(m, j, mut v, w, h, [(l.at, l.memory_mb) for l in j.load], limit, p.accent) }
     }
+}
+
+/// Only the graph of a job that still runs moves.
+fn load_graph(m: Model, j: core.Job, mut v: ui.View<Msg>, w: f32, h: f32, looks: Vec<(i64, u64)>, cap: u64, ink: ui.Color) {
+    if j.outcome == .Running { job_flow(m, mut v, "area", w, h, looks, cap, ink) } else { area(mut v, "area", w, h, [l.1 for l in looks], cap, ink) }
 }
 
 fn cpu_words(share: u64, cpus: u64, live: bool) -> str {
