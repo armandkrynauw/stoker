@@ -1,9 +1,17 @@
 /// What a runner used over time, as a filled shape.
 namespace stoker
 
+const POINTS: u64 = 60
+
 /// Draws up to `cap` of `values` from left to right. A short history fills only part of the width while a job is young.
 fn area(mut v: ui.View<Msg>, key: str, w: f32, h: f32, values: Vec<u64>, cap: u64, ink: ui.Color) {
-    let points: Vec<f32> = [std.num.min(1.0, n.to_f32() / std.num.max(1, cap).to_f32()) for n in values]
+    // Each point takes two triangles, and a canvas draws 128. So a long history shows the highest of every few values.
+    let each = (values.len() + POINTS - 1) / POINTS
+    let points: Vec<f32> = []
+    for i in 0..values.len() {
+        let share = std.num.min(1.0, values[i].to_f32() / std.num.max(1, cap).to_f32())
+        if i % each == 0 { points.push(share) } else { points[points.len() - 1] = std.num.max(points[points.len() - 1], share) }
+    }
     let across = std.num.max(points.len(), 2) - 1
     let fill = ink.with_alpha(0.13)
     v.canvas_static(key, ui.Size { w, h }) { mut c =>
@@ -23,3 +31,15 @@ fn area(mut v: ui.View<Msg>, key: str, w: f32, h: f32, values: Vec<u64>, cap: u6
 }
 
 fn top(share: f32, h: f32) -> f32 { h - 1.0 - share * (h - 3.0) }
+
+/// What is used now, over how that changed.
+fn meter(mut v: ui.View<Msg>, key: str, name: str, value: str, w: f32, values: Vec<u64>, cap: u64, h: f32, ink: ui.Color, p: Pal) {
+    v.col(key, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }), w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.row("words", ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 0.0 } }) { mut v =>
+            line(mut v, "n", name, 13.0, MED, p.text)
+            say(mut v, "v", value, 12.5, REG, p.soft)
+        }
+        v.space()
+        area(mut v, "area", w, h - 48.0, values, cap, ink)
+    }
+}

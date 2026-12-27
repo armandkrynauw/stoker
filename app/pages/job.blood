@@ -60,19 +60,8 @@ fn usage(j: core.Job, p: Pal, mut v: ui.View<Msg>) {
     let last = j.load[j.load.len() - 1]
     let live = j.outcome == .Running
     v.row("usage", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-        meter(mut v, "cpu", "CPU", if live { "${last.cpu}%" } else { "at most $cpu%" }, w, [l.cpu for l in j.load], 100, p.fire, p)
-        meter(mut v, "memory", "Memory", "${if live { core.size(last.memory_mb) } else { "at most ${core.size(memory)}" }} of ${j.memory_gb} GB", w, [l.memory_mb for l in j.load], limit, p.accent, p)
-    }
-}
-
-fn meter(mut v: ui.View<Msg>, key: str, name: str, value: str, w: f32, values: Vec<u64>, cap: u64, ink: ui.Color, p: Pal) {
-    v.col(key, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }), w: .Fixed(w), h: .Fixed(132.0) }) { mut v =>
-        v.row("words", ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 0.0 } }) { mut v =>
-            line(mut v, "n", name, 13.0, MED, p.text)
-            say(mut v, "v", value, 12.5, REG, p.soft)
-        }
-        v.space()
-        area(mut v, "area", w, 84.0, values, cap, ink)
+        meter(mut v, "cpu", "CPU", if live { "${last.cpu}%" } else { "at most $cpu%" }, w, [l.cpu for l in j.load], 100, 132.0, p.fire, p)
+        meter(mut v, "memory", "Memory", "${if live { core.size(last.memory_mb) } else { "at most ${core.size(memory)}" }} of ${j.memory_gb} GB", w, [l.memory_mb for l in j.load], limit, 132.0, p.accent, p)
     }
 }
 
