@@ -1,0 +1,48 @@
+/// The jobs that one push or one click started, which GitHub calls a run.
+namespace core
+
+/// A job's address ends in `/runs/<run>/job/<job>`, so all jobs of a run start the same. A job without one is a run of its own.
+pub fn run_key(j: Job) -> str { if j.url.contains("/job/") { j.url.split("/job/")[0].clone() } else { "${j.id}" } }
+
+@derive(Eq)
+pub struct Run {
+    pub key: str
+    /// Never empty.
+    pub jobs: Vec<Job>
+}
+
+/// Puts jobs into their runs. Runs and jobs keep the order in which they came.
+pub fn runs(jobs: Vec<Job>) -> Vec<Run> {
+    let all: Vec<Run> = []
+    for j in jobs {
+        let key = run_key(j)
+        let had = false
+        for r in mut all { if r.key == key { r.jobs.push(j.clone()); had = true } }
+        if !had { all.push(Run { jobs: [j.clone()], key }) }
+    }
+    all
+}
+
+/// What a run as a whole says: that it still goes on, or else the worst way that one of its jobs ended.
+pub fn Run.outcome(r: Run) -> Outcome {
+    for o in [Outcome.Running, .Waiting, .Failed, .Cancelled] { if r.jobs.any({ j => j.outcome == o }) { return o } }
+    .Passed
+}
+
+/// From the start of its first job to the end of its last one, or to `now` while one runs. None has started when this is 0.
+pub fn Run.took(r: Run, now: i64) -> i64 {
+    let (first, last) = (0i64, 0i64)
+    for j in r.jobs {
+        if j.outcome == .Waiting { continue }
+        first = if first == 0 { j.since } else { std.num.min(first, j.since) }
+        last = std.num.max(last, if j.outcome == .Running { now } else { j.since + j.took })
+    }
+    last - first
+}
+
+/// The highest share of its CPUs and the most memory that a job used.
+pub fn peak(load: Vec<Load>) -> (u64, u64) {
+    let (cpu, memory): (u64, u64) = (0, 0)
+    for l in load { cpu = std.num.max(cpu, l.cpu); memory = std.num.max(memory, l.memory_mb) }
+    (cpu, memory)
+}

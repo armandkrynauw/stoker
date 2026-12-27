@@ -251,7 +251,7 @@ fn watch(c: core.Config, mut s: core.State, mut m: Memory, t: str) needs { World
                 }
                 r.phase = .Busy
                 r.since = j.since
-                r.job = .Some(core.Job { memory_gb: r.memory_gb, ..j.clone() })
+                r.job = .Some(core.Job { memory_gb: r.memory_gb, cpus: r.cpus, ..j.clone() })
             }
         }
     }
@@ -314,7 +314,7 @@ fn finish(mut s: core.State, mut m: Memory, t: str) needs { World } {
         }
         let had: Option<core.Job> = if r.job is .Some(j) { .Some(j.clone()) } else { try { job_had_by(r.repo, r.name, [x.0.clone() for x in m.missed if x.0.repo == r.repo], t)? } catch { Trouble { .. } => .None } }
         if had is .Some(j) {
-            s.unsettled.push(core.Job { memory_gb: r.memory_gb, ..j.clone() })
+            s.unsettled.push(core.Job { memory_gb: r.memory_gb, cpus: r.cpus, ..j.clone() })
             try { if r.silent == 0 && passed_on_main(r.repo, j.id, t)? { keep(r.name, r.repo, r.kept)? } } catch { Trouble { .. } => () }
         } else {
             unregister(r.repo, r.github, t) ?? ()
@@ -337,6 +337,7 @@ fn settle(c: core.Config, mut s: core.State, m: Memory, t: str) needs { World, K
         if ended.outcome == .Running || ended.outcome == .Waiting { if now() - j.since < 6 * 86400 { still.push(j.clone()) }; continue }
         ended.load = j.load.clone()
         ended.memory_gb = j.memory_gb
+        ended.cpus = j.cpus
         save_log(ended.repo, ended.id, t)
         try { store.keep_job(ended)? } catch { e => { s.problem = database_trouble(e); still.push(move ended); continue } }
         s.kept = ended.id

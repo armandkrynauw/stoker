@@ -199,3 +199,22 @@ test "the usage over time holds every peak and has no gaps" (_seed: u64, gaps: [
     assert peak == std.num.max(highest, past[0].cpu)
     assert u.latest(at + 200) is .None
 }
+
+test "jobs of one run stay together, in the order they came" {
+    let at = "https://github.com/a/a/actions/runs"
+    let a = Job { url: "$at/1/job/10", outcome: .Passed, since: 100, took: 20, ..job(10, "a/a") }
+    let b = Job { url: "$at/2/job/11", outcome: .Passed, since: 101, took: 5, ..job(11, "a/a") }
+    let c = Job { url: "$at/1/job/12", outcome: .Failed, since: 110, took: 30, ..job(12, "a/a") }
+    let all = runs([a.clone(), b.clone(), c.clone(), job(13, "a/a"), job(14, "a/a")])
+    assert [r.jobs.len() for r in all] == [2, 1, 1, 1]
+    assert all[0].jobs == [a.clone(), c.clone()]
+    assert all[0].outcome() == .Failed && all[0].took(999) == 40
+    let live = Run { key: "k", jobs: [c.clone(), Job { outcome: .Running, since: 120, ..job(15, "a/a") }, job(16, "a/a")] }
+    assert live.outcome() == .Running && live.took(200) == 90
+    assert Run { key: "k", jobs: [job(17, "a/a")] }.took(200) == 0
+    assert peak([Load { at: 1, cpu: 90, memory_mb: 10 }, Load { at: 2, cpu: 5, memory_mb: 80 }]) == (90, 80)
+}
+
+test "a share of the processors reads as a number of them" {
+    assert cores(92, 2) == "1.8" && cores(100, 4) == "4.0" && cores(19, 12) == "2.3" && cores(0, 8) == "0.0"
+}

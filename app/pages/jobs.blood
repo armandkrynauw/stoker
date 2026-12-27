@@ -1,15 +1,95 @@
-/// The newest jobs, or the newest that failed.
+/// Every job as a table of runs, newest first, or only the failed ones.
 namespace stoker
 
+/// The most jobs of one run that are listed, so that a very large matrix does not fill the window.
+const RUN_ROWS: u64 = 40
+/// How far a run's jobs lie inside its heading.
+const INDENT: f32 = 21.0
+
 fn jobs_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
-    frame(mut v, "jobs", "Jobs", .None, p, { mut v =>
+    // A key for each page, so that a new one starts at its top.
+    frame(mut v, "jobs-${m.sheet}", "Jobs", .None, p, { mut v =>
         choices_row(mut v, "which", p) { mut v =>
             choice(mut v, "all", "All", !m.only_failed, p, .OnlyFailed(false))
             choice(mut v, "failed", "Failed", m.only_failed, p, .OnlyFailed(true))
         }
     }) { mut v =>
-        let .Some(jobs) = m.listed() else { return }
-        if jobs.is_empty() { say(mut v, "none", if m.only_failed { "No job has failed." } else { "Jobs appear here when GitHub sends them." }, 13.0, REG, p.soft) }
-        else { job_list(m, jobs, "", p, mut v) }
+        let .Some(runs) = m.table() else { return }
+        if runs.is_empty() && m.sheets() == 1 { say(mut v, "none", if m.only_failed { "No job has failed." } else { "Jobs appear here when GitHub sends them." }, 13.0, REG, p.soft); return }
+        let drawn = inner(mut v) >= DRAWN_FROM
+        v.col("table", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }) }) { mut v =>
+            table_head(drawn, p, mut v)
+            for i in 0..runs.len() {
+                v.col_ix(i, ui.Box { h: .Hug }) { mut v => run_rows(m, runs[i], drawn, p, mut v) }
+            }
+        }
+        if m.sheets() > 1 { pager(m, p, mut v) }
+    }
+}
+
+/// The names of the columns, over what `job_row` puts in them.
+fn table_head(drawn: bool, p: Pal, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { h: .Fixed(34.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+        line(mut v, "n", "Run and job", 12.0, REG, p.soft)
+        if drawn {
+            right(mut v, "cpu", "CPU", SPARK_W + 6.0 + CPU_W, p.soft)
+            right(mut v, "memory", "Memory", SPARK_W + 6.0 + USED_W, p.soft)
+        }
+        right(mut v, "took", "Time", TOOK_W, p.soft)
+        right(mut v, "when", "When", WHEN_W, p.soft)
+        v.spacer("go", .Fixed(9.0), .Fixed(1.0))
+    }
+}
+
+/// A run's heading, which opens and closes it, and its jobs while it is open.
+fn run_rows(m: Model, r: core.Run, drawn: bool, p: Pal, mut v: ui.View<Msg>) {
+    let open = m.open(r)
+    let j = r.jobs[0]
+    let outcome = r.outcome()
+    rule(mut v, "rule", p)
+    let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) })
+    v.row("run", ui.Box { style: st, h: .Hug, min_h: ROW_H }) { mut v =>
+        v.on_click(.Fold { run: r.key.clone(), open: !open })
+        v.describe(if open { ui.EXPANDED } else { 0 }, "")
+        ringed(mut v, 12.0, ui.Insets.xy(11.0, 5.0)) { mut v =>
+            glyph(mut v, "fold", if open { "chevron.down" } else { "chevron.right" }, 9.0, p.soft)
+            outcome_glyph(mut v, outcome, p)
+            let what = if m.cfg.repos.len() > 1 { "${j.workflow} in ${core.short(j.repo)}" } else { j.workflow.clone() }
+            named(mut v, j.branch, SEMI, "${if r.jobs.len() == 1 { "1 job" } else { "${r.jobs.len()} jobs" }} · $what", p)
+            let took = r.took(m.now)
+            right(mut v, "took", if outcome == .Waiting && took == 0 { "" } else { core.span(took) }, TOOK_W, p.soft)
+            right(mut v, "when", run_when(m, r), WHEN_W, p.soft)
+            v.spacer("go", .Fixed(9.0), .Fixed(1.0))
+        }
+    }
+    if !open { return }
+    for i in 0..std.num.min(r.jobs.len(), RUN_ROWS) {
+        v.col_ix(i, ui.Box { h: .Hug }) { mut v => job_row(m, mut v, r.jobs[i], "", INDENT, drawn, p) }
+    }
+    if r.jobs.len() > RUN_ROWS {
+        v.row("rest", ui.Box { h: .Fixed(32.0), align: .Center, pad: ui.Insets { left: 16.0 + INDENT, top: 0.0, right: 16.0, bottom: 0.0 } }) { mut v =>
+            line(mut v, "t", "${r.jobs.len() - RUN_ROWS} more jobs of this run are on GitHub.", 12.5, REG, p.soft)
+        }
+    }
+}
+
+/// Since when a run ended, or that it has not.
+fn run_when(m: Model, r: core.Run) -> str {
+    match r.outcome() {
+        .Waiting => "waiting"
+        .Running => "running"
+        _ => {
+            let last = 0i64
+            for j in r.jobs { last = std.num.max(last, j.since + j.took) }
+            core.ago(m.now - last)
+        }
+    }
+}
+
+fn pager(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    v.row("pager", ui.Box { h: .Hug, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
+        icon_press(mut v, "newer", "chevron.left", "Newer jobs", m.sheet > 0, p, .Sheet(if m.sheet > 0 { m.sheet - 1 } else { 0 }))
+        say(mut v, "at", "Page ${m.sheet + 1} of ${m.sheets()}", 12.5, REG, p.soft)
+        icon_press(mut v, "older", "chevron.right", "Older jobs", m.sheet + 1 < m.sheets(), p, .Sheet(std.num.min(m.sheet + 1, m.sheets() - 1)))
     }
 }

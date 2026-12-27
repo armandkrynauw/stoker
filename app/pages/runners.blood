@@ -40,7 +40,7 @@ fn mac_usage(m: Model, p: Pal, mut v: ui.View<Msg>) {
     let past = if now is .Some(_) { u.over_time(m.now, USAGE_PARTS) } else { [] }
     let w = (inner(mut v) - GAP) / 2.0
     v.row("usage", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${l.cpu}% of this Mac" } else { "" }, w, [l.cpu for l in past], 100, USAGE_H, p.fire, p)
+        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${core.cores(l.cpu, u.cpus)} of ${u.cpus} cores · ${l.cpu}%" } else { "" }, w, [l.cpu for l in past], 100, USAGE_H, p.fire, p)
         meter(mut v, "memory", "Memory", if now is .Some(l) { "${core.size(l.memory_mb)} of ${u.memory_mb / 1024} GB" } else { "" }, w, [l.memory_mb for l in past], u.memory_mb, USAGE_H, p.accent, p)
     }
 }

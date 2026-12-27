@@ -55,14 +55,18 @@ fn fact(mut v: ui.View<Msg>, name: str, value: str, ink: ui.Color, p: Pal) {
 fn usage(j: core.Job, p: Pal, mut v: ui.View<Msg>) {
     let w = (inner(mut v) - GAP) / 2.0
     let limit = std.num.max(1, j.memory_gb) * 1024
-    let (cpu, memory): (u64, u64) = (0, 0)
-    for l in j.load { cpu = std.num.max(cpu, l.cpu); memory = std.num.max(memory, l.memory_mb) }
+    let (cpu, memory) = core.peak(j.load)
     let last = j.load[j.load.len() - 1]
     let live = j.outcome == .Running
     v.row("usage", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-        meter(mut v, "cpu", "CPU", if live { "${last.cpu}%" } else { "at most $cpu%" }, w, [l.cpu for l in j.load], 100, 132.0, p.fire, p)
+        meter(mut v, "cpu", "CPU", cpu_words(if live { last.cpu } else { cpu }, j.cpus, live), w, [l.cpu for l in j.load], 100, 132.0, p.fire, p)
         meter(mut v, "memory", "Memory", "${if live { core.size(last.memory_mb) } else { "at most ${core.size(memory)}" }} of ${j.memory_gb} GB", w, [l.memory_mb for l in j.load], limit, 132.0, p.accent, p)
     }
+}
+
+fn cpu_words(share: u64, cpus: u64, live: bool) -> str {
+    let at_most = if live { "" } else { "at most " }
+    if cpus == 0 { "$at_most$share%" } else { "$at_most${core.cores(share, cpus)} of $cpus vCPU" }
 }
 
 fn steps(m: Model, j: core.Job, p: Pal, mut v: ui.View<Msg>) {

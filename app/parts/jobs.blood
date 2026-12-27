@@ -29,24 +29,76 @@ fn when(m: Model, j: core.Job) -> str {
 }
 
 const ROW_H: f32 = 40.0
+const SPARK_W: f32 = 48.0
+const SPARK_H: f32 = 20.0
+const CPU_W: f32 = 66.0
+const USED_W: f32 = 68.0
+const TOOK_W: f32 = 56.0
+const WHEN_W: f32 = 100.0
+/// A narrower column has no room for what each job used.
+const DRAWN_FROM: f32 = 640.0
+
+/// What a job's machine used: how that changed, and what it is now, or was at most once the job has ended, each
+/// over what it is a share of.
+fn used(mut v: ui.View<Msg>, j: core.Job, p: Pal) {
+    let (most_cpu, most_memory) = core.peak(j.load)
+    let live = j.outcome == .Running
+    let last = if j.load.is_empty() { core.Load { at: 0, cpu: 0, memory_mb: 0 } } else { j.load[j.load.len() - 1] }
+    let (cpu, memory) = if live { (last.cpu, last.memory_mb) } else { (most_cpu, most_memory) }
+    let at_most = if live { "" } else { "max " }
+    let had = !j.load.is_empty()
+    // A job that was kept before Stoker noted its runner's processors only has the share.
+    let (cpu_said, cpu_of) = if !had { ("", "") } else if j.cpus == 0 { ("$at_most$cpu%", "of runner") } else { ("$at_most${core.cores(cpu, j.cpus)}", "of ${j.cpus} vCPU") }
+    let (memory_said, memory_of) = if !had { ("", "") } else { ("$at_most${core.size(memory)}", "of ${j.memory_gb} GB") }
+    spark(mut v, "cpu", [l.cpu for l in j.load], 100, cpu_said, cpu_of, CPU_W, p.fire, p)
+    spark(mut v, "memory", [l.memory_mb for l in j.load], std.num.max(1, j.memory_gb) * 1024, memory_said, memory_of, USED_W, p.accent, p)
+}
+
+fn spark(mut v: ui.View<Msg>, key: str, values: Vec<u64>, cap: u64, value: str, of: str, w: f32, ink: ui.Color, p: Pal) {
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        area(mut v, "area", SPARK_W, SPARK_H, values, cap, ink)
+        v.col("words", ui.Box { w: .Fixed(w), h: .Hug, gap: 1.0 }) { mut v =>
+            right(mut v, "v", value, w, p.text)
+            right(mut v, "of", of, w, p.soft)
+        }
+    }
+}
+
+/// A name over a quieter line about it.
+fn named(mut v: ui.View<Msg>, name: str, face: u8, about: str, p: Pal) {
+    v.col("named", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+        whole(mut v, "n", name, 13.0, face, p.text)
+        line(mut v, "about", about, 12.0, REG, p.soft)
+    }
+}
+
+/// One job, which opens its page. `where` is left out under a heading that says it, and `indent` moves such a row in.
+fn job_row(m: Model, mut v: ui.View<Msg>, j: core.Job, where: str, indent: f32, drawn: bool, p: Pal) {
+    let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) })
+    v.row("job", ui.Box { style: st, h: .Hug, min_h: ROW_H }) { mut v =>
+        v.on_click(.Go(.Job(j.id)))
+        ringed(mut v, 12.0, ui.Insets { left: 11.0 + indent, top: 5.0, right: 11.0, bottom: 5.0 }) { mut v =>
+            outcome_glyph(mut v, j.outcome, p)
+            // Beside what the job used, its branch has no room of its own.
+            if drawn && !where.is_empty() { named(mut v, j.name, MED, where, p) }
+            else {
+                whole(mut v, "n", j.name, 13.0, MED, p.text)
+                if !where.is_empty() { line(mut v, "where", where, 12.5, REG, p.soft) }
+            }
+            if drawn { used(mut v, j, p) }
+            right(mut v, "took", took(m, j), TOOK_W, p.soft)
+            right(mut v, "when", when(m, j), WHEN_W, p.soft)
+            glyph(mut v, "go", "chevron.right", 9.0, p.soft)
+        }
+    }
+}
 
 /// Rows of jobs in one card. A name shows whole, because the jobs of a matrix often differ only at its end. `here` is the repository whose page this is, or empty.
 fn job_list(m: Model, jobs: Vec<core.Job>, here: str, p: Pal, mut v: ui.View<Msg>) {
+    let drawn = inner(mut v) >= DRAWN_FROM
     v.col("jobs", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }) }) { mut v =>
         for i in 0..jobs.len() {
-            let j = jobs[i]
-            let st = v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) })
-            v.row_ix(i, ui.Box { style: st, h: .Hug, min_h: ROW_H }) { mut v =>
-                v.on_click(.Go(.Job(j.id)))
-                ringed(mut v, 12.0, ui.Insets.xy(11.0, 5.0)) { mut v =>
-                    outcome_glyph(mut v, j.outcome, p)
-                    whole(mut v, "n", j.name, 13.0, MED, p.text)
-                    line(mut v, "where", place(m, j, here), 12.5, REG, p.soft)
-                    right(mut v, "took", took(m, j), 60.0, p.soft)
-                    right(mut v, "when", when(m, j), 100.0, p.soft)
-                    glyph(mut v, "go", "chevron.right", 9.0, p.soft)
-                }
-            }
+            v.col_ix(i, ui.Box { h: .Hug }) { mut v => job_row(m, mut v, jobs[i], place(m, jobs[i], here), 0.0, drawn, p) }
         }
     }
 }

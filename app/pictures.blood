@@ -3,7 +3,7 @@ namespace stoker
 
 /// Arguments: the file to write, then the page (`menu` for the panel in the menu bar, `jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
 /// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall`, `short`, `click=x,y`,
-/// `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times`, `ctrl=keys` or `wheel=points`.
+/// `history` with `sheet=n` for more pages of jobs, `only-failed`, `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times`, `ctrl=keys` or `wheel=points`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
     ready(mut m)
@@ -81,8 +81,9 @@ const SHOP: str = "acme/storefront"
 const DEPOT: str = "acme/warehouse"
 const PROBLEMS: [(str, str); 3] = [("refused", "GitHub refused the token. Replace it in Settings."), ("denied", "Could not read acme/storefront. The token has no access, or lacks a permission."), ("offline", "curl: (6) Could not resolve host: api.github.com")]
 
-fn sample_job(id: u64, name: str, repo: str, branch: str, outcome: core.Outcome, ago: i64, took: i64) -> core.Job {
-    core.Job { id, repo: repo.clone(), name: name.clone(), workflow: "CI", branch: branch.clone(), url: "https://github.com", outcome, since: SAMPLE_NOW - ago, took, memory_gb: 4 }
+fn sample_job(id: u64, name: str, repo: str, branch: str, outcome: core.Outcome, ago: i64, took: i64, run: u64 = 0) -> core.Job {
+    let url = if run == 0 { "https://github.com" } else { "https://github.com/$repo/actions/runs/$run/job/$id" }
+    core.Job { id, repo: repo.clone(), name: name.clone(), workflow: "CI", branch: branch.clone(), url, outcome, since: SAMPLE_NOW - ago, took, memory_gb: 4, cpus: 2 }
 }
 
 /// The same job with a name from a matrix, and a branch and workflow that are as long as they get.
@@ -127,8 +128,14 @@ fn sample_past() -> Vec<core.Past> {
 
 /// What the window would have read for the open page.
 fn ready(mut m: Model) {
-    let (repo, only_failed) = m.wanted()
-    m.found = .Some(Found { jobs: [j.clone() for j in m.recent if j.repo == repo || only_failed && j.outcome == .Failed], repo, only_failed })
+    let repo = m.wanted()
+    m.found = .Some(Found { jobs: [j.clone() for j in m.recent if j.repo == repo], repo })
+    let kept = [j.clone() for j in m.recent if !m.only_failed || j.outcome == .Failed]
+    let runs = core.runs(kept)
+    let from = std.num.min(runs.len(), m.sheet * RUNS_SHOWN)
+    let jobs: Vec<core.Job> = []
+    for i in from..std.num.min(runs.len(), from + RUNS_SHOWN) { for j in runs[i].jobs { jobs.push(j.clone()) } }
+    m.listing = .Some(Sheet { no: m.sheet, only_failed: m.only_failed, live: m.live_runs(), total: runs.len(), jobs })
     m.sums = .Some(sums(m))
 }
 
@@ -153,14 +160,17 @@ fn sample(args: Vec<str>) -> Model {
     if args.contains("prepare") || args.contains("send") { m.page = .Setup(SHOP); return m }
     m.cfg.repos.push(core.Repo { name: DEPOT })
     m.recent = [
-        core.Job { steps: sample_steps(true, false), load: sample_load(11, 4), ..sample_job(3, "check", SHOP, "faster-client-list", .Failed, 160, 43) }
-        sample_job(1, "test", SHOP, "main", .Passed, 300, 107)
-        sample_job(2, "components", SHOP, "main", .Passed, 300, 88)
-        sample_job(4, "test", DEPOT, "faster-client-list", .Cancelled, 500, 51)
-        sample_job(5, "check", DEPOT, "main", .Passed, 4700, 41)
-        sample_job(6, "components", SHOP, "main", .Passed, 9800, 90)
-        sample_job(10, "publish", SHOP, "main", .Passed, 90800, 212)
+        core.Job { steps: sample_steps(true, false), load: sample_load(11, 4), ..sample_job(3, "check", SHOP, "faster-client-list", .Failed, 160, 43, 2) }
+        core.Job { load: sample_load(27, 2), ..sample_job(1, "test", SHOP, "main", .Passed, 300, 107, 1) }
+        core.Job { load: sample_load(22, 7), ..sample_job(2, "components", SHOP, "main", .Passed, 300, 88, 1) }
+        core.Job { load: sample_load(13, 3), ..sample_job(4, "test", DEPOT, "faster-client-list", .Cancelled, 500, 51, 3) }
+        core.Job { load: sample_load(10, 5), ..sample_job(5, "check", DEPOT, "main", .Passed, 4700, 41, 4) }
+        core.Job { load: sample_load(22, 8), ..sample_job(6, "components", SHOP, "main", .Passed, 9800, 90, 5) }
+        sample_job(10, "publish", SHOP, "main", .Passed, 90800, 212, 6)
     ]
+    if args.contains("history") { for i in 0..60u64 { m.recent.push(sample_job(100 + i, "test", SHOP, "main", .Passed, 100_000 + i.to_i64() * 4000, 90, 100 + i / 2)) } }
+    for a in args { if a.starts_with("sheet=") { m.sheet = std.num.parse_u64(a.replace("sheet=", "")) ?? 0 } }
+    if args.contains("only-failed") { m.only_failed = true }
     if args.contains("jobs") { m.page = .Jobs }
     if args.contains("job") { m.page = .Job(7); m.log = ["$ bun run check", "format    ok in 0.9s", "lint      ok in 2.1s", "typecheck ok in 0.7s", "Building apps/web for production", "transforming 2140 modules"] }
     if args.contains("failed") { m.page = .Job(3); m.log = ["$ bun run check", "format    ok in 0.9s", "lint      failed in 2.1s", "", "apps/web/src/routes/clients.tsx:41:7", "error: 'sorted' is assigned a value but never used", "", "1 problem", "error: script \"check\" exited with code 1"] }
@@ -181,8 +191,8 @@ fn sample(args: Vec<str>) -> Model {
     m.st.usage = core.Usage { cpus: 12, memory_mb: 36864, looks: [core.Load { at: at - 600 + i.to_i64() * 4, cpu: if quiet || i < 60 { i % 3 / 2 } else { 14 + (i * 7 + i / 5 * 11) % 23 }, memory_mb: if quiet || i < 60 { 310 } else { std.num.min(7400, 900 + (i - 60) * 130) + i * 37 % 160 } } for i in 0..150u64] }
     if quiet { return m }
     m.st.runners = [
-        core.Runner { name: "run-1", repo: SHOP, slot: 0, github: 1, phase: .Busy, since: at - 74, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(if args.contains("long") { 170 } else { 34 }, 1), ..sample_job(7, "test", SHOP, "keep-names-on-screen", .Running, 74, 0) }) }
-        core.Runner { name: "run-2", repo: DEPOT, slot: 1, github: 2, phase: .Busy, since: at - 31, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(14, 9), ..sample_job(8, "components", DEPOT, "keep-names-on-screen", .Running, 31, 0) }) }
+        core.Runner { name: "run-1", repo: SHOP, slot: 0, github: 1, phase: .Busy, since: at - 74, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(if args.contains("long") { 170 } else { 34 }, 1), ..sample_job(7, "test", SHOP, "keep-names-on-screen", .Running, 74, 0, 7) }) }
+        core.Runner { name: "run-2", repo: DEPOT, slot: 1, github: 2, phase: .Busy, since: at - 31, job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(14, 9), ..sample_job(8, "components", SHOP, "keep-names-on-screen", .Running, 31, 0, 7) }) }
         core.Runner { name: "run-3", repo: SHOP, slot: 2, phase: .Starting, since: at - 2 }
     ]
     if args.contains("many") {
@@ -196,6 +206,6 @@ fn sample(args: Vec<str>) -> Model {
         m.past = [core.Past { name: "${p.name} (ubuntu-24.04, node 22, shard ${p.id % 4 + 1} of 4)", ..p.clone() } for p in m.past]
         m.log.push("error: could not resolve \"@acme/design-tokens/dist/themes/high-contrast.css\" from \"apps/web/src/components/checkout/payment-method-selector.tsx\", is the package built?")
     }
-    m.st.waiting = [sample_job(9, "check", SHOP, "float-the-offer-above-the-account", .Waiting, 12, 0)]
+    m.st.waiting = [sample_job(9, "check", SHOP, "float-the-offer-above-the-account", .Waiting, 12, 0, 9)]
     m
 }
