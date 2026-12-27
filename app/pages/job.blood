@@ -30,19 +30,25 @@ fn log(m: Model, p: Pal, mut v: ui.View<Msg>) {
 }
 
 fn facts(m: Model, j: core.Job, p: Pal, mut v: ui.View<Msg>) {
-    v.row("facts", ui.Box { h: .Hug, gap: 28.0 }) { mut v =>
-        let how = if j.outcome == .Waiting { "Waiting for ${core.span(m.now - j.since)}" } else if j.outcome == .Running { "Running for ${took(m, j)}" } else { "${outcome_word(j.outcome)} in ${took(m, j)}" }
-        fact(mut v, "how", "Result", how, if j.outcome == .Failed { p.red } else { p.text }, p)
-        fact(mut v, "branch", "Branch", j.branch, p.text, p)
-        fact(mut v, "flow", "Workflow", j.workflow, p.text, p)
-        fact(mut v, "repo", "Repository", core.short(j.repo), p.text, p)
+    let how = if j.outcome == .Waiting { "Waiting for ${core.span(m.now - j.since)}" } else if j.outcome == .Running { "Running for ${took(m, j)}" } else { "${outcome_word(j.outcome)} in ${took(m, j)}" }
+    let all: [(str, str, ui.Color); 4] = [("Result", how, if j.outcome == .Failed { p.red } else { p.text }), ("Branch", j.branch.clone(), p.text), ("Workflow", j.workflow.clone(), p.text), ("Repository", core.short(j.repo), p.text)]
+    let across: u64 = if inner(mut v) < 640.0 { 2 } else { 4 }
+    v.col("facts", ui.Box { h: .Hug, gap: 14.0 }) { mut v =>
+        for row in 0..(all.len() / across) {
+            v.row_ix(row, ui.Box { h: .Hug, gap: 28.0 }) { mut v =>
+                for i in (row * across)..((row + 1) * across) {
+                    let (name, value, ink) = all[i]
+                    fact(mut v, name, value, ink, p)
+                }
+            }
+        }
     }
 }
 
-fn fact(mut v: ui.View<Msg>, key: str, name: str, value: str, ink: ui.Color, p: Pal) {
-    v.col(key, ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+fn fact(mut v: ui.View<Msg>, name: str, value: str, ink: ui.Color, p: Pal) {
+    v.col(name, ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
         say(mut v, "n", name, 12.0, REG, p.soft)
-        line(mut v, "v", value, 13.0, MED, ink)
+        whole(mut v, "v", value, 13.0, MED, ink)
     }
 }
 
@@ -75,9 +81,9 @@ fn steps(m: Model, j: core.Job, p: Pal, mut v: ui.View<Msg>) {
         v.col("list", ui.Box { h: .Hug, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
             for i in 0..j.steps.len() {
                 let s = j.steps[i]
-                v.row_ix(i, ui.Box { h: .Fixed(30.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                v.row_ix(i, ui.Box { h: .Hug, min_h: 30.0, gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 5.0) }) { mut v =>
                     outcome_glyph(mut v, s.outcome, p)
-                    line(mut v, "n", s.name, 13.0, REG, if s.outcome == .Failed { p.red } else if s.outcome == .Waiting { p.soft } else { p.text })
+                    whole(mut v, "n", s.name, 13.0, REG, if s.outcome == .Failed { p.red } else if s.outcome == .Waiting { p.soft } else { p.text })
                     right(mut v, "t", match s.outcome { .Waiting => "", .Running => core.span(m.now - s.since), _ => core.span(s.took) }, 70.0, p.soft)
                 }
             }

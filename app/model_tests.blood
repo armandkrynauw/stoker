@@ -44,12 +44,23 @@ test "Return does what is picked in the list of commands" {
     click(mut m, .Choose(m.picked))
     assert m.todo == [Task.Visit("https://github.com/a/depot")] && !m.finding
     click(mut m, .Find(true))
-    click(mut m, .Step(false))
+    click(mut m, .Step { down: false, view: 300.0 })
     assert m.picked == m.commands().len() - 1
-    click(mut m, .Step(true))
+    click(mut m, .Step { down: true, view: 300.0 })
     assert m.picked == 0
     click(mut m, .Type("nothing like this"))
-    click(mut m, .Step(true))
+    click(mut m, .Step { down: true, view: 300.0 })
     click(mut m, .Choose(m.picked))
     assert m.finding && m.page == .Runners
+}
+
+test "what is picked in the list of commands is always in view" (_seed: u64, turns: [u8; 48]) {
+    let m = Model { finding: true, st: core.State { token: true }, cfg: core.Config { repos: [core.Repo { name: "a/${i}" } for i in 0..9] } }
+    for t in turns {
+        let view = 100.0 + (t % 5u8).to_f32() * 50.0
+        if t < 60u8 { click(mut m, .Roll(t.to_f32() * 9.0)) }
+        click(mut m, .Step { down: t % 2u8 == 0u8, view })
+        let top = m.picked.to_f32() * FOUND_ROW
+        assert m.rolled <= top && top + FOUND_ROW <= m.rolled + view
+    }
 }
