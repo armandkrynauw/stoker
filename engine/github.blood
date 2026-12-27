@@ -19,7 +19,8 @@ fn github(method: str, path: str, body: str, token: str) -> str needs { World } 
     if !code.starts_with("2") {
         if cached { std.sys.Fs.remove("$kept.tag") ?? () }
         fail trouble(if code == "401" { "GitHub refused the token. Replace it in Settings." }
-            else if code == "403" || code == "404" { "The token has no access to $path" }
+            else if code == "429" || (code == "403" && answer.lower().contains("rate limit")) { "GitHub allows no more requests for now. Stoker keeps trying." }
+            else if code == "403" || code == "404" { "The token has no access, or lacks a permission." }
             else { "GitHub answered $code" })
     }
     if cached { std.sys.Fs.write_atomic("$kept.json", answer) ?? () }
@@ -85,7 +86,11 @@ fn token_ends(token: str) -> i64 needs { World } {
 
 fn repos_reached(token: str) -> Vec<str> needs { World } fails { Trouble } {
     let names: Vec<str> = []
-    for r in understand<Vec<GhRepo>>(github("GET", "/user/repos?per_page=100&sort=pushed", "", token)?)? { if !r.archived { names.push(r.full_name.clone()) } }
+    for n in 1..11 {
+        let page = understand<Vec<GhRepo>>(github("GET", "/user/repos?per_page=100&sort=pushed&page=$n", "", token)?)?
+        for r in page { if !r.archived { names.push(r.full_name.clone()) } }
+        if page.len() < 100 { break }
+    }
     names
 }
 
@@ -94,13 +99,15 @@ fn jobs_open(repo: str, token: str) -> Vec<(core.Job, str)> needs { World } fail
     let found: Vec<(core.Job, str)> = []
     let seen: Vec<u64> = []
     for status in ["queued", "in_progress"] {
-        let runs = understand<GhRuns>(github("GET", "/repos/$repo/actions/runs?status=$status&per_page=30", "", token)?)?
+        let runs = understand<GhRuns>(github("GET", "/repos/$repo/actions/runs?status=$status&per_page=100", "", token)?)?
         for r in runs.workflow_runs {
             if seen.contains(r.id) { continue }
             seen.push(r.id)
-            let page = understand<GhJobs>(github("GET", "/repos/$repo/actions/runs/${r.id}/jobs?per_page=100", "", token)?)?
-            for j in page.jobs {
-                if core.takes(j.labels) { found.push((job_of(repo, j), owned(j.runner_name))) }
+            // A matrix can have 256 jobs.
+            for n in 1..11 {
+                let page = understand<GhJobs>(github("GET", "/repos/$repo/actions/runs/${r.id}/jobs?per_page=100&page=$n", "", token)?)?
+                for j in page.jobs { if core.takes(j.labels) { found.push((job_of(repo, j), owned(j.runner_name))) } }
+                if page.jobs.len() < 100 { break }
             }
         }
     }
