@@ -1,28 +1,25 @@
-/// What holds for every repository. Each group has its own page, picked in the sidebar.
+/// What holds for every repository. Each group has its own page, picked from the menu beside it.
 namespace stoker
 
 const GROUPS: [(Group, str, str); 4] = [(.General, "slider.horizontal.3", "General"), (.Appearance, "circle.lefthalf.filled", "Appearance"), (.GitHub, "key", "GitHub"), (.Storage, "internaldrive", "Storage")]
 
 fn settings_page(m: Model, group: Group, p: Pal, mut v: ui.View<Msg>) {
-    let title = "Settings"
-    for (g, _, name) in GROUPS { if g == group { title = name.clone() } }
-    frame(mut v, title, title, .None, p, { mut v => v.space() }) { mut v =>
-        match group {
-            .General => general(m, p, mut v)
-            .Appearance => appearance(m, p, mut v)
-            .GitHub => github(m, p, mut v)
-            .Storage => storage(m, p, mut v)
+    frame(mut v, "settings", "Settings", .None, p, { mut v => v.space() }) { mut v =>
+        v.row("both", ui.Box { h: .Hug, gap: 28.0 }) { mut v =>
+            v.col("menu", ui.Box { w: .Fixed(136.0), h: .Hug, gap: 2.0 }) { mut v =>
+                for (g, icon, name) in GROUPS { nav(name, icon, name, g == group, "", p.soft, p.base, p, mut v, .Go(.Settings(g))) }
+            }
+            v.col("group", ui.Box { h: .Hug, gap: 28.0 }) { mut v =>
+                match group {
+                    .General => general(m, p, mut v)
+                    .Appearance => appearance(m, p, mut v)
+                    .GitHub => github(m, p, mut v)
+                    .Storage => storage(m, p, mut v)
+                }
+                if !m.note.is_empty() { say(mut v, "note", m.note, 13.0, REG, p.red) }
+            }
         }
-        if !m.note.is_empty() { say(mut v, "note", m.note, 13.0, REG, p.red) }
     }
-}
-
-/// Takes the sidebar's place while settings are open.
-fn settings_menu(m: Model, p: Pal, mut v: ui.View<Msg>) {
-    v.key(.Escape, ui.Mods {}, .Go(m.home()))
-    nav(m, "back", "chevron.left", "Back", m.home(), "", p.soft, p, mut v)
-    v.spacer("gap", .Fill, .Fixed(12.0))
-    for (g, icon, name) in GROUPS { nav(m, name, icon, name, .Settings(g), "", p.soft, p, mut v) }
 }
 
 fn general(m: Model, p: Pal, mut v: ui.View<Msg>) {
@@ -48,12 +45,11 @@ fn updates(m: Model, p: Pal, mut v: ui.View<Msg>) {
     }
     section(mut v, "updates", "Updates", p) { mut v =>
         setting(mut v, "version", "Version ${m.st.version}", about, p) { mut v =>
-            v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
-                if u.offer == .Ready {
-                    press(mut v, "changes", "See what changed", p, .Visit(u.url.clone()))
-                    restart(m, p, mut v)
-                } else { press(mut v, "look", "Check for updates", p, .LookForUpdate) }
-            }
+            if u.offer == .Ready { restart(m, p, mut v) } else { press(mut v, "look", "Check for updates", p, .LookForUpdate) }
+        }
+        if u.offer == .Ready {
+            rule(mut v, "r", p)
+            setting(mut v, "changes", "What is new", "", p) { mut v => press(mut v, "see", "Open on GitHub", p, .Visit(u.url.clone())) }
         }
     }
 }
@@ -74,11 +70,12 @@ fn github(m: Model, p: Pal, mut v: ui.View<Msg>) {
     section(mut v, "github", "", p) { mut v =>
         if m.st.token {
             let ends = if m.st.token_ends == 0 { "In your Keychain." } else if m.st.token_ends < m.now { "It no longer works. Paste a new one." } else { "In your Keychain. Stops working ${core.within(m.st.token_ends - m.now)}." }
-            setting(mut v, "token", "Token", ends, p) { mut v =>
+            setting(mut v, "token", "Token", ends, p) { mut v => press_in(mut v, "forget", if m.sure == "token" { "Remove it now?" } else { "Remove" }, p.red, p, .ForgetToken) }
+            rule(mut v, "r", p)
+            setting(mut v, "replace", "Replace it", "", p) { mut v =>
                 v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
                     press(mut v, "new", "Create new", p, .NewToken)
                     press(mut v, "paste", "Paste new", p, .PasteToken)
-                    press_in(mut v, "forget", if m.sure == "token" { "Remove it now?" } else { "Remove" }, p.red, p, .ForgetToken)
                 }
             }
         } else { setting(mut v, "token", "Token", "Stoker needs one to run jobs.", p) { mut v => press(mut v, "go", "Connect GitHub", p, .Go(.Setup(""))) } }
