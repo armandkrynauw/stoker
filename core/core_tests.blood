@@ -189,9 +189,9 @@ test "the usage over time holds every peak and has no gaps" (_seed: u64, gaps: [
     for i in 0..40u64 {
         at += (gaps[i] % 30u8).to_i64() + 1
         let cpu = (cpus[i] % 100u8).to_u64() + 1
-        u.add(Load { at, cpu, memory_mb: 5 })
+        u.add(Load { at, cpu, memory_mb: 5 }, Load { at, cpu: 50, memory_mb: 4 })
     }
-    let past = u.over_time(at, 60)
+    let past = over_time(u.looks, at, 60)
     // Only the first look may be older, and then the graph is known from its start.
     assert u.looks[1].at > at - USAGE_SECONDS
     assert u.looks[0].at > at - USAGE_SECONDS || past[0].cpu > 0
@@ -208,6 +208,8 @@ test "the usage over time holds every peak and has no gaps" (_seed: u64, gaps: [
     assert past.len() == 60 && past[59].cpu >= u.looks[u.looks.len() - 1].cpu
     assert peak == std.num.max(highest, past[0].cpu)
     assert u.latest(at + 200) is .None
+    assert u.mac.len() == u.looks.len()
+    for i in 0..u.mac.len() { assert u.mac[i] == Load { at: u.looks[i].at, cpu: std.num.max(50, u.looks[i].cpu), memory_mb: 5 } }
 }
 
 test "a job's looks stay few and evenly spread, and none of the highest is lost" (_seed: u64, gaps: [u8; 48], cpus: [u8; 48]) {

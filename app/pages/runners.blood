@@ -32,16 +32,37 @@ fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
     }
 }
 
-/// What Stoker takes of the Mac now, and took in the last minutes.
+/// What Stoker and the whole Mac use now, and used in the last minutes.
 fn mac_usage(m: Model, p: Pal, mut v: ui.View<Msg>) {
     let u = m.st.usage
-    let now = u.latest(m.now)
-    let past = if now is .Some(_) { u.over_time(m.now, core.USAGE_SECONDS.to_u64()) } else { [] }
-    let from = m.part - core.USAGE_SECONDS.to_f32() + 1.0
+    let seconds = core.USAGE_SECONDS.to_u64()
+    let (cpu, memory): (Vec<(str, ui.Color)>, Vec<(str, ui.Color)>) = ([], [])
+    let (ours, all): (Vec<core.Load>, Vec<core.Load>) = ([], [])
+    if u.latest(m.now) is .Some(l) {
+        ours = core.over_time(u.looks, m.now, seconds)
+        cpu.push(("Stoker ${core.cores(l.cpu, u.cpus)}", p.fire))
+        memory.push(("Stoker ${core.size(l.memory_mb)}", p.accent))
+        // A helper from before an update does not look at the whole Mac.
+        if !u.mac.is_empty() {
+            all = core.over_time(u.mac, m.now, seconds)
+            let mac = u.mac[u.mac.len() - 1]
+            cpu.push(("Mac ${core.cores(mac.cpu, u.cpus)} of ${u.cpus} cores", p.soft))
+            memory.push(("Mac ${core.size(mac.memory_mb)} of ${u.memory_mb / 1024} GB", p.soft))
+        }
+    }
     let w = (inner(mut v) - GAP) / 2.0
     v.row("usage", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${core.cores(l.cpu, u.cpus)} of ${u.cpus} cores · ${l.cpu}%" } else { "" }, w, USAGE_H, p) { mut v, h => flow(mut v, "area", w, h, [(l.at, l.cpu) for l in past], m.now, from, m.part - LAG, 100, p.fire) }
-        meter(mut v, "memory", "Memory", if now is .Some(l) { "${core.size(l.memory_mb)} of ${u.memory_mb / 1024} GB" } else { "" }, w, USAGE_H, p) { mut v, h => flow(mut v, "area", w, h, [(l.at, l.memory_mb) for l in past], m.now, from, m.part - LAG, u.memory_mb, p.accent) }
+        meter(mut v, "cpu", "CPU", cpu, w, USAGE_H, p) { mut v, h => mac_flow(m, mut v, w, h, [(l.at, l.cpu) for l in ours], [(l.at, l.cpu) for l in all], 100, p.fire, p) }
+        meter(mut v, "memory", "Memory", memory, w, USAGE_H, p) { mut v, h => mac_flow(m, mut v, w, h, [(l.at, l.memory_mb) for l in ours], [(l.at, l.memory_mb) for l in all], u.memory_mb, p.accent, p) }
+    }
+}
+
+/// Stoker's part as a filled shape, in front of a line for the whole Mac.
+fn mac_flow(m: Model, mut v: ui.View<Msg>, w: f32, h: f32, ours: Vec<(i64, u64)>, all: Vec<(i64, u64)>, cap: u64, ink: ui.Color, p: Pal) {
+    let from = m.part - core.USAGE_SECONDS.to_f32() + 1.0
+    v.stack("lines", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        flow(mut v, "mac", w, h, all, m.now, from, m.part - LAG, cap, p.soft, false)
+        flow(mut v, "area", w, h, ours, m.now, from, m.part - LAG, cap, ink)
     }
 }
 

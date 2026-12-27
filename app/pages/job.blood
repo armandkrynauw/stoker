@@ -59,8 +59,8 @@ fn usage(m: Model, j: core.Job, p: Pal, mut v: ui.View<Msg>) {
     let last = j.load[j.load.len() - 1]
     let live = j.outcome == .Running
     v.row("usage", ui.Box { h: .Hug, gap: GAP }) { mut v =>
-        meter(mut v, "cpu", "CPU", cpu_words(if live { last.cpu } else { cpu }, j.cpus, live), w, 132.0, p) { mut v, h => load_graph(m, j, mut v, w, h, [(l.at, l.cpu) for l in j.load], 100, p.fire) }
-        meter(mut v, "memory", "Memory", "${if live { core.size(last.memory_mb) } else { "at most ${core.size(memory)}" }} of ${j.memory_gb} GB", w, 132.0, p) { mut v, h => load_graph(m, j, mut v, w, h, [(l.at, l.memory_mb) for l in j.load], limit, p.accent) }
+        meter(mut v, "cpu", "CPU", [(cpu_words(if live { last.cpu } else { cpu }, j.cpus, live), p.soft)], w, 132.0, p) { mut v, h => load_graph(m, j, mut v, w, h, [(l.at, l.cpu) for l in j.load], 100, p.fire) }
+        meter(mut v, "memory", "Memory", [("${if live { core.size(last.memory_mb) } else { "at most ${core.size(memory)}" }} of ${j.memory_gb} GB", p.soft)], w, 132.0, p) { mut v, h => load_graph(m, j, mut v, w, h, [(l.at, l.memory_mb) for l in j.load], limit, p.accent) }
     }
 }
 

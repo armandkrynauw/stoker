@@ -40,8 +40,8 @@ const JOB_LAG: f32 = 3.0
 const SLICES: u64 = 3
 const FLOW_POINTS: u64 = 120
 
-/// Draws `looks` on a scale of time from `from` to `to`, in seconds after `now`. Both ends can lie between two looks, so the graph can move by less than one.
-fn flow(mut v: ui.View<Msg>, key: str, w: f32, h: f32, looks: Vec<(i64, u64)>, now: i64, from: f32, to: f32, cap: u64, ink: ui.Color) {
+/// Draws `looks`, as a filled shape or only its edge, on a scale of time from `from` to `to`, in seconds after `now`. Both ends can lie between two looks, so the graph can move by less than one.
+fn flow(mut v: ui.View<Msg>, key: str, w: f32, h: f32, looks: Vec<(i64, u64)>, now: i64, from: f32, to: f32, cap: u64, ink: ui.Color, filled: bool = true) {
     let each = (looks.len() + FLOW_POINTS - 1) / FLOW_POINTS
     let wide = std.num.max(1.0, to - from)
     let points: Vec<ui.canvas.Pt> = []
@@ -70,9 +70,11 @@ fn flow(mut v: ui.View<Msg>, key: str, w: f32, h: f32, looks: Vec<(i64, u64)>, n
                     for n in shown.len() * part / SLICES..shown.len() * (part + 1) / SLICES {
                         let a = points[shown[n]].translate(0.0 - left, 0.0)
                         let b = points[shown[n] + 1].translate(0.0 - left, 0.0)
-                        let (c0, c1) = (ui.canvas.Pt { x: a.x, y: h }, ui.canvas.Pt { x: b.x, y: h })
-                        c.tri_solid(a, b, c0, fill, 0u32)
-                        c.tri_solid(b, c1, c0, fill, 0u32)
+                        if filled {
+                            let (c0, c1) = (ui.canvas.Pt { x: a.x, y: h }, ui.canvas.Pt { x: b.x, y: h })
+                            c.tri_solid(a, b, c0, fill, 0u32)
+                            c.tri_solid(b, c1, c0, fill, 0u32)
+                        }
                         c.line(a, b, stroke)
                     }
                 }
@@ -86,14 +88,20 @@ fn job_flow(m: Model, mut v: ui.View<Msg>, key: str, w: f32, h: f32, looks: Vec<
     if looks.len() > 1 { flow(mut v, key, w, h, looks, m.now, (looks[0].0 - m.now).to_f32(), m.part - JOB_LAG, cap, ink) } else { v.spacer(key, .Fixed(w), .Fixed(h)) }
 }
 
-/// What is used now, over how that changed.
-fn meter(mut v: ui.View<Msg>, key: str, name: str, value: str, w: f32, h: f32, p: Pal, graph: |mut ui.View<Msg>, f32| -> ()) {
+/// A meter that is narrower than this has its values below each other.
+const BESIDE: f32 = 320.0
+
+/// What is used now, over how that changed. Each value has the colour of its line, if there is more than one.
+fn meter(mut v: ui.View<Msg>, key: str, name: str, values: Vec<(str, ui.Color)>, w: f32, h: f32, p: Pal, graph: |mut ui.View<Msg>, f32| -> ()) {
     v.col(key, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }), w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        v.row("words", ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 0.0 } }) { mut v =>
+        let below = w < BESIDE && values.len() > 1
+        v.row("words", ui.Box { h: .Hug, gap: 10.0, align: if below { .Start } else { .Center }, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 0.0 } }) { mut v =>
             line(mut v, "n", name, 13.0, MED, p.text)
-            say(mut v, "v", value, 12.5, REG, p.soft)
+            if below { v.col("values", ui.Box { w: .Hug, h: .Hug, align: .End }) { mut v => said_values(mut v, values) } } else { said_values(mut v, values) }
         }
         v.space()
         graph(mut v, h - 48.0)
     }
 }
+
+fn said_values(mut v: ui.View<Msg>, values: Vec<(str, ui.Color)>) { for i in 0..values.len() { say(mut v, "v$i", values[i].0, 12.5, REG, values[i].1) } }

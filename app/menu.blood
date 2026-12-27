@@ -83,7 +83,7 @@ fn panel_of(m: Model) -> (Panel, Vec<Msg>) {
 fn gauges(m: Model, p: Pal) -> Vec<Gauge> {
     let u = m.st.usage
     let now = u.latest(m.now)
-    let past = if now is .Some(_) { u.over_time(m.now, PANEL_PARTS) } else { [] }
+    let past = if now is .Some(_) { core.over_time(u.looks, m.now, PANEL_PARTS) } else { [] }
     let all = std.num.max(1, u.memory_mb).to_f32()
     [
         Gauge { name: "CPU", value: if now is .Some(l) { "${core.cores(l.cpu, u.cpus)} of ${u.cpus}" } else { "" }, ink: parts(p.fire), shares: [l.cpu.to_f32() / 100.0 for l in past] }

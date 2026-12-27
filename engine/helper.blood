@@ -14,8 +14,9 @@ const LOOKS: u64 = 180
 const BUILD_AGAIN: i64 = 600
 
 /// The CPU time that Stoker had used when it was last measured, and when that was, both in nanoseconds.
+/// For the whole Mac, the ticks its CPUs had been busy by then, and all their ticks.
 @derive(Copy)
-pub struct Meter { cpu_ns: u64 = 0, measured_ns: i64 = 0 }
+pub struct Meter { cpu_ns: u64 = 0, measured_ns: i64 = 0, mac_busy: u64 = 0, mac_ticks: u64 = 0 }
 
 /// What the helper remembers between looks but nobody else needs.
 struct Memory {
@@ -94,19 +95,23 @@ fn follow(mut s: core.State) needs { World } {
     if any { s.beat = now(); save("${home()}/state.json", s) }
 }
 
-/// Adds up what the window, the helper and every Linux machine take of the Mac. The first time only sets the start.
+/// Adds up what the window, the helper and every Linux machine take of the Mac, and what everything on it does. The first time only sets the start.
 pub fn measure(mut u: core.Usage, mut m: Meter) needs { World, Processes } {
-    let sums: [u64; 4] = [0, 0, 0, 0]
+    let sums: [u64; 7] = [0, 0, 0, 0, 0, 0, 0]
     Processes.usage(std.bytes.of_str(home()), mut sums)
     let at = std.sys.Clock.wall().ns
     u.cpus = sums[2]
     u.memory_mb = sums[3] / 1_048_576
     if m.measured_ns > 0 && at > m.measured_ns && sums[0] >= m.cpu_ns && u.cpus > 0 {
         let cpu = std.num.min(100, (sums[0] - m.cpu_ns) * 100 / (at - m.measured_ns).to_u64() / u.cpus)
-        u.add(core.Load { at: at / 1_000_000_000, cpu, memory_mb: sums[1] / 1_048_576 })
+        let mac_cpu = (sums[4] - m.mac_busy) * 100 / std.num.max(1, sums[5] - m.mac_ticks)
+        let second = at / 1_000_000_000
+        u.add(core.Load { at: second, cpu, memory_mb: sums[1] / 1_048_576 }, core.Load { at: second, cpu: mac_cpu, memory_mb: sums[6] / 1_048_576 })
     }
     m.cpu_ns = sums[0]
     m.measured_ns = at
+    m.mac_busy = sums[4]
+    m.mac_ticks = sums[5]
 }
 
 fn changed_at(path: str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 } }
