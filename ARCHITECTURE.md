@@ -1,6 +1,6 @@
 # Architecture
 
-Stoker is one program with four jobs, picked by its first argument in `app/main.blood`: the window, the background helper (`helper`), an image build (`image`) and one Linux machine (`machine`).
+Stoker is one program with five jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`) and one Linux machine (`machine`).
 
 ## Packages
 
@@ -11,19 +11,26 @@ Each package may only use the ones above it, and the compiler checks this.
 | `core` | Rules and records: what the owner chose, what the helper saw, which runners to start, and how numbers read. It declares no capabilities, so it cannot reach files, the network or the clock, and every rule can be tested. |
 | `store` | The database: its versions, and every question that is asked of it. Its tests run on a database in memory. |
 | `engine` | Everything outside the program: GitHub, the Linux machines, images, the Keychain and macOS. The helper's loop is here too. |
-| `app` | The window. `model.blood` holds what it knows and what each click does, `shell.blood` the frame, `pages/` one file for each page, and `parts/` the pieces that pages share. |
+| `app` | The window and the menu bar. `menu.blood` is the icon and its panel, `model.blood` holds what it knows and what each click does, `shell.blood` the frame, `pages/` one file for each page, and `parts/` the pieces that pages share. |
 
 `tests/` holds the stand-in for GitHub and the test of the updater, `scripts/` what builds, checks, installs and releases, and `assets/` the icon.
 
 ## How the processes talk
 
-The window and the helper only share files in `~/Library/Application Support/Stoker`.
+The window, the menu bar and the helper only share files in `~/Library/Application Support/Stoker`.
 
 - `stoker.db` holds what is kept for good: the settings, the repositories, and every finished job with its steps. The window writes the settings, and the helper writes the jobs. The newest 200 jobs also keep their CPU and memory samples, and their logs in `logs/`.
 - `state.json` holds what is true now, such as the runners and the waiting jobs. The helper writes it every few seconds, and nothing is lost when it is deleted.
 - The window writes one file in `orders/` for each request to the helper.
+- The menu bar writes `page` to have the window open at that page.
 - An image build writes how far it is in `images/`.
 - A machine is a folder in `machines/`. Its process holds a lock on the `held` file there for as long as it lives, so the helper can find it again after a restart.
+
+## The menu bar
+
+`native/menu.m` puts the icon there, because Blood has no library for it, and Blood draws the panel. It runs as a process of its own, so that the window can be closed and its memory freed. It ships as an app inside the app, `Contents/Helpers/Stoker.app`. If it were the same app, macOS would take Stoker for open and never show the window.
+
+The helper starts it, and starts it again if it stops. It ends by itself when the setting is turned off, a new version takes its place, or Stoker is uninstalled.
 
 ## The database
 

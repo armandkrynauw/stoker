@@ -33,7 +33,7 @@ fn open_window() -> u8 needs { engine.World, ui.WindowHost, ui.desktop.Credentia
 
 fn run_window(move m: Model) needs { engine.World, engine.Kept, ui.WindowHost, ui.desktop.CredentialHost } {
     refresh(mut m)
-    m.page = m.home()
+    m.page = asked() ?? m.home()
     engine.install_helper()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
@@ -46,6 +46,7 @@ fn run_window(move m: Model) needs { engine.World, engine.Kept, ui.WindowHost, u
         open = (m.page.clone(), m.only_failed)
         for t in std.mem.take(mut m.todo) { carry_out(t, mut m) }
         if !did && engine.now() == shown { continue }
+        if asked() is .Some(page) { let _ = r.send(mut m, ui.app.MAIN, .Go(page.clone()), on) }
         refresh(mut m)
         if m.installing && engine.own_age() != age { engine.open_again(); break }
         if m.st.update.offer == .Failed { m.installing = false }
@@ -62,11 +63,16 @@ fn show_blocked(reason: str) needs { engine.World, ui.WindowHost } {
     while r.next(mut m, shell, window_draw, on) {}
 }
 
+/// The page that was chosen in the menu bar.
+fn asked() -> Option<Page> needs { engine.World } { try { .Some(std.json.decode<Page>(engine.page_asked())?) } catch { std.json.Bad { .. } => .None } }
+
 fn refresh(mut m: Model) needs { engine.World, engine.Kept } {
     m.now = engine.now()
     // What was just clicked stays on screen until the helper has seen it.
     if !engine.orders_wait() { m.st = engine.read_state() }
     m.mac_light = engine.is_light()
+    // The menu bar can change them too.
+    try { m.cfg = store.config()? } catch { _ => () }
     try { read_jobs(mut m)? } catch { e => m.note = "The finished jobs could not be read. ${engine.database_trouble(e)}" }
     let repo = match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
     m.script = if repo.is_empty() { "" } else { engine.setup_script(repo) }

@@ -25,6 +25,8 @@ struct Memory {
     /// The CPU time that Stoker had used at the last look, and when that was, both in nanoseconds.
     cpu_ns: u64 = 0
     measured_ns: i64 = 0
+    /// When Stoker was last put in the menu bar.
+    menu_at: i64 = 0
 }
 
 fn rest(mut m: Memory, repo: str, seconds: i64) needs { std.sys.Clock } {
@@ -91,6 +93,7 @@ fn changed_at(path: str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(pat
 
 fn look(mut s: core.State, mut m: Memory) needs { World, Kept, ui.desktop.CredentialHost } {
     let c = try { store.config()? } catch { e => { s.problem = database_trouble(e); return } }
+    if c.menu { show_in_menu(mut m) }
     let t = token()
     s.token = !t.is_empty()
     s.problem = ""

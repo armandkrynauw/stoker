@@ -1,7 +1,7 @@
 /// What the window knows and what each click does. No I/O: work for the outside goes into `todo`.
 namespace stoker
 
-@derive(Eq)
+@derive(Eq, std.Json)
 pub enum Page {
     Runners,
     Jobs,
@@ -13,7 +13,7 @@ pub enum Page {
     Settings(Group),
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub enum Group { General, Appearance, GitHub, Storage }
 
 @derive(Copy, Eq)
@@ -40,6 +40,8 @@ pub enum Msg {
     /// How many days the statistics cover.
     Days(u64),
     Awake,
+    /// Shows or hides Stoker in the menu bar.
+    MenuBar,
     CopyLabel,
     NewToken,
     PasteToken,
@@ -249,6 +251,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Look(look) => { m.cfg.look = look; m.todo.push(.Save) }
         .Days(days) => { m.days = days; m.sums = .Some(sums(m)) }
         .Awake => { m.cfg.awake = !m.cfg.awake; m.todo.push(.Save) }
+        .MenuBar => { m.cfg.menu = !m.cfg.menu; m.todo.push(.Save) }
         .CopyLabel => { m.copied = true; m.todo.push(.Copy(RUNS_ON)) }
         .NewToken => m.todo.push(.Visit(TOKEN_PAGE))
         .PasteToken => m.todo.push(.PasteToken)

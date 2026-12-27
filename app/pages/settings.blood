@@ -30,6 +30,9 @@ fn general(m: Model, p: Pal, mut v: ui.View<Msg>) {
         rule(mut v, "b", p)
         toggle(mut v, "awake", "Keep the Mac awake during jobs", "Closing the lid still puts it to sleep.", m.cfg.awake, p, .Awake)
     }
+    section(mut v, "mac", "Menu bar", p) { mut v =>
+        toggle(mut v, "menu", "Show Stoker in the menu bar", "It stays there when this window is closed.", m.cfg.menu, p, .MenuBar)
+    }
     updates(m, p, mut v)
 }
 

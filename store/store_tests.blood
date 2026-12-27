@@ -16,7 +16,7 @@ test "what is kept comes back the same, however often it is kept" {
         migrate()?
         assert version()? == NEWEST
         assert config()? == core.Config {}
-        let c = core.Config { repos: [core.Repo { name: "b/b", ready: 0, cpus: 6, memory_gb: 8 }, core.Repo { name: "a/a" }], max: 7, on_battery: true, awake: false, paused: true, look: .Light }
+        let c = core.Config { repos: [core.Repo { name: "b/b", ready: 0, cpus: 6, memory_gb: 8 }, core.Repo { name: "a/a" }], max: 7, on_battery: true, awake: false, paused: true, look: .Light, menu: false }
         keep_config(c)?
         keep_config(c)?
         assert config()? == c

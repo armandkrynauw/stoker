@@ -21,6 +21,8 @@ pub struct Config {
     pub awake: bool = true
     pub paused: bool = false
     pub look: Look = .System
+    /// Whether Stoker shows in the menu bar.
+    pub menu: bool = true
 }
 
 pub fn Config.has(c: Config, name: str) -> bool { c.repos.any { r => r.name == name } }
