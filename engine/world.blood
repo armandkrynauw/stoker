@@ -41,6 +41,9 @@ fn last_line(s: str) -> str {
 
 pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
 
+/// How many milliseconds are left of this second.
+pub fn until_next_second() -> u64 needs { std.sys.Clock } { 1000 - (std.sys.Clock.wall().ns / 1_000_000 % 1000).to_u64() }
+
 fn seconds_of(stamp: str) -> i64 { try { std.time.parse_rfc3339(stamp)?.ns / 1_000_000_000 } catch { std.Malformed { .. } => 0 } }
 
 // Files

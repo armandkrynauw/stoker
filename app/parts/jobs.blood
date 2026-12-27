@@ -2,14 +2,18 @@
 namespace stoker
 
 /// Failure is the only outcome with a colour.
-fn outcome_glyph(mut v: ui.View<Msg>, o: core.Outcome, p: Pal) {
-    let (name, ink) = match o {
+fn outcome_look(o: core.Outcome, p: Pal) -> (str, ui.Color) {
+    match o {
         .Waiting => ("circle", p.soft)
         .Running => ("circle.inset.filled", p.fire)
         .Passed => ("checkmark", p.soft)
         .Failed => ("xmark", p.red)
         .Cancelled => ("minus", p.soft)
     }
+}
+
+fn outcome_glyph(mut v: ui.View<Msg>, o: core.Outcome, p: Pal) {
+    let (name, ink) = outcome_look(o, p)
     glyph(mut v, "outcome", name, 12.0, ink)
 }
 

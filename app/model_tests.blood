@@ -115,3 +115,16 @@ test "the menu bar counts running jobs, and says what stops new ones" {
     assert m.sign().1 == .Broken
     assert Model {}.sign() == (0, .Fine, "Stoker: no job is running")
 }
+
+test "each thing in the menu bar's panel does what it says" {
+    let m = Model { st: core.State { token: true, waiting: [core.Job { id: i, repo: "a/b", name: "job $i" } for i in 1..7u64], runners: [core.Runner { name: "a", repo: "a/b", phase: .Busy, job: .Some(core.Job { id: 9, repo: "a/b", name: "job 9", outcome: .Running }) }] } }
+    m.cfg.repos = [core.Repo { name: "a/b" }]
+    let (panel, msgs) = panel_of(m)
+    assert panel.notice.is_empty() && panel.lines.len() == LISTED + 1 && panel.buttons.len() == 2
+    assert panel.lines[0].name == "job 9" && msgs[panel.lines[0].act] == .Go(.Job(9))
+    assert panel.lines[LISTED].name == "Show 2 more" && msgs[panel.lines[LISTED].act] == .Go(.Runners)
+    assert msgs[panel.buttons[0].act] == .Go(.Runners) && msgs[panel.buttons[1].act] == .Pause
+    m.cfg.paused = true
+    let (paused, does) = panel_of(m)
+    assert paused.buttons.len() == 1 && does[paused.notice[0].fix[0].act] == .Pause
+}
