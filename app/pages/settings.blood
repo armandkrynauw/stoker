@@ -16,7 +16,6 @@ fn settings_page(m: Model, group: Group, p: Pal, mut v: ui.View<Msg>) {
                     .GitHub => github(m, p, mut v)
                     .Storage => storage(m, p, mut v)
                 }
-                if !m.note.is_empty() { say(mut v, "note", m.note, 13.0, REG, p.red) }
             }
         }
     }
@@ -58,9 +57,7 @@ fn appearance(m: Model, p: Pal, mut v: ui.View<Msg>) {
     section(mut v, "look", "", p) { mut v =>
         setting(mut v, "theme", "Theme", "System follows your Mac.", p) { mut v =>
             choices_row(mut v, "theme", p) { mut v =>
-                choice(mut v, "system", "System", m.cfg.look == .System, p, .Look(.System))
-                choice(mut v, "light", "Light", m.cfg.look == .Light, p, .Look(.Light))
-                choice(mut v, "dark", "Dark", m.cfg.look == .Dark, p, .Look(.Dark))
+                for (look, name) in LOOKS { choice(mut v, name, name, m.cfg.look == look, p, .Look(look)) }
             }
         }
     }

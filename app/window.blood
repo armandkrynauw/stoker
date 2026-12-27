@@ -40,10 +40,10 @@ fn run_window(move m: Model) needs { engine.World, engine.Kept, ui.WindowHost, u
     r.set_idle_wait_ms(1000)
     let shown = 0i64
     let age = engine.own_age()
-    let open = m.page.clone()
+    let open = (m.page.clone(), m.only_failed)
     while r.next(mut m, shell, window_draw, on) {
-        let did = !m.todo.is_empty() || m.page != open
-        open = m.page.clone()
+        let did = !m.todo.is_empty() || (m.page.clone(), m.only_failed) != open
+        open = (m.page.clone(), m.only_failed)
         for t in std.mem.take(mut m.todo) { carry_out(t, mut m) }
         if !did && engine.now() == shown { continue }
         refresh(mut m)
@@ -67,7 +67,7 @@ fn refresh(mut m: Model) needs { engine.World, engine.Kept } {
     // What was just clicked stays on screen until the helper has seen it.
     if !engine.orders_wait() { m.st = engine.read_state() }
     m.mac_light = engine.is_light()
-    try { read_jobs(mut m)? } catch { e => m.note = engine.database_trouble(e) }
+    try { read_jobs(mut m)? } catch { e => m.note = "The finished jobs could not be read. ${engine.database_trouble(e)}" }
     let repo = match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
     m.script = if repo.is_empty() { "" } else { engine.setup_script(repo) }
     m.log = if m.page is .Job(id) { core.log_part(engine.log_end("job-$id", 400), 30) } else if repo.is_empty() { [] } else { engine.log_end("image-${core.slug(repo)}", 12) }
@@ -77,12 +77,18 @@ fn refresh(mut m: Model) needs { engine.World, engine.Kept } {
 fn read_jobs(mut m: Model) needs { engine.Kept, std.sys.Process } fails { sql.Error } {
     if m.read != .Some(m.st.kept) {
         m.recent = store.recent_jobs(JOBS_LISTED)?
-        m.past = []
+        m.found = .None
+        m.past_from = .None
         m.read = .Some(m.st.kept)
     }
-    if m.page == .Statistics && m.past.is_empty() {
+    let (repo, only_failed) = m.wanted()
+    if (only_failed || !repo.is_empty()) && m.finished() is .None { m.found = .Some(Found { jobs: store.recent_jobs(JOBS_LISTED, repo, only_failed)?, repo, only_failed }) }
+    if m.page == .Statistics && m.past_from != .Some(core.first_day(m.now, m.ahead, 30)) {
         m.ahead = engine.ahead_of_utc()
-        m.past = store.past_since(core.first_day(m.now, m.ahead, 30))?
+        let from = core.first_day(m.now, m.ahead, 30)
+        m.past = store.past_since(from)?
+        m.past_from = .Some(from)
+        m.sums = .Some(sums(m))
     }
     if m.page is .Job(id) {
         if m.opened is .Some(had) { if had.id == id { return } }
@@ -92,7 +98,7 @@ fn read_jobs(mut m: Model) needs { engine.Kept, std.sys.Process } fails { sql.Er
 
 fn carry_out(t: Task, mut m: Model) needs { engine.World, engine.Kept, ui.desktop.CredentialHost } {
     match t {
-        .Save => try { store.keep_config(m.cfg)? } catch { e => m.note = engine.database_trouble(e) }
+        .Save => try { store.keep_config(m.cfg)? } catch { e => m.note = "Your change was not saved. ${engine.database_trouble(e)}" }
         .Order(o) => engine.send_order(o)
         .Visit(url) => engine.visit(url)
         .EditScript(repo) => engine.edit_script(repo)
