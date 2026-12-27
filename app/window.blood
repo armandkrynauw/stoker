@@ -96,6 +96,7 @@ fn carry_out(t: Task, mut m: Model) needs { engine.World, engine.Kept, ui.deskto
         .Order(o) => engine.send_order(o)
         .Visit(url) => engine.visit(url)
         .EditScript(repo) => engine.edit_script(repo)
+        .Terminal(name) => engine.open_terminal(name)
         .Copy(text) => engine.copy(text)
         .PasteToken => {
             let copied = engine.pasted()
