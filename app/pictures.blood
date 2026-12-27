@@ -3,7 +3,7 @@ namespace stoker
 
 /// Arguments: the file to write, then the page (`jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
 /// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall`, `short`, `click=x,y`,
-/// `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times` or `wheel=points`.
+/// `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times`, `ctrl=keys` or `wheel=points`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
     let m = sample(args)
     ready(mut m)
@@ -40,6 +40,7 @@ fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost } {
         if a.starts_with("find=") { w.input(mut m, .Commit { text: a.replace("find=", "") }) }
         for b in args {
             if b.starts_with("down=") { for _ in 0..(std.num.parse_u64(b.replace("down=", "")) ?? 0) { w.input(mut m, .Key { key: .Down }) } }
+            if b.starts_with("ctrl=") { for key in b.replace("ctrl=", "").chars() { w.input(mut m, .Key { key: .Char(key), mods: ui.Mods { ctrl: true } }) } }
             if b.starts_with("wheel=") { w.input(mut m, .Wheel { x: wide / 2.0, y: 250.0, dy: (std.num.parse_u64(b.replace("wheel=", "")) ?? 0).to_f32() }) }
         }
         if args.contains("return") { w.input(mut m, .Key { key: .Enter }) }
