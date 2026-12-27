@@ -6,8 +6,8 @@ const TICK_SECONDS: i64 = 4
 const AWAKE_GRACE: i64 = 60
 /// The most looks at one job that are kept.
 const LOOKS: u64 = 180
-/// A build that has said nothing for this long lost its process.
-const BUILD_LIMIT: i64 = 2400
+/// A build that could not reach a server is tried again after this long.
+const BUILD_AGAIN: i64 = 600
 
 /// What the helper remembers between looks but nobody else needs.
 struct Memory {
@@ -121,16 +121,17 @@ fn learn(c: core.Config, mut s: core.State, t: str) needs { World } fails { Trou
 fn startable(s: core.State, m: Memory) -> Vec<core.Job> needs { std.sys.Clock } { [j.clone() for j in s.waiting if built(s, j.repo) && !rests(m, j.repo)] }
 
 fn built(s: core.State, repo: str) -> bool {
-    for i in s.images { if i.repo == repo && !i.version.is_empty() && i.at > 0 && i.build != .Missing && i.build != .Failed { return i.build == .Ready } }
-    false
+    s.images.any { i => i.repo == repo && (i.build == .Ready || i.spare) }
 }
 
 /// Reads how the image stands, and starts a build when it is missing or out of date.
 fn image_of(repo: str, mut m: Memory) -> core.Image needs { World } {
     let i = read_image(repo)
     if i.build == .Building {
-        if now() - i.at > BUILD_LIMIT { i.build = .Failed; save(image_path(repo), i) }
-        return i
+        if now() - i.began < 10 || builds(repo) { return i }
+        // The Mac restarted or the build crashed.
+        i.build = .Failed
+        i.stage = .Download
     }
     if now() - m.version_at > 21600 {
         m.version_at = now()
@@ -138,7 +139,9 @@ fn image_of(repo: str, mut m: Memory) -> core.Image needs { World } {
     }
     let changed = i.script != recipe(repo)
     let old = !m.version.is_empty() && i.version != m.version
-    if i.build == .Missing || changed || (i.build == .Ready && old) { build_apart(repo); i.build = .Building }
+    // A setup script that failed fails again until somebody changes it.
+    let again = i.build == .Failed && i.stage != .Script && now() - i.at > BUILD_AGAIN
+    if i.build == .Missing || changed || again || (i.build == .Ready && old) { build_apart(repo); return read_image(repo) }
     i
 }
 
@@ -156,13 +159,15 @@ fn drop_disks(c: core.Config) needs { World } {
 
 /// Starts the build in a process of its own, so the helper keeps looking after the runners.
 fn build_apart(repo: str) needs { World } {
-    save(image_path(repo), core.Image { build: .Building, stage: .Download, stage_at: now(), began: now(), script: recipe(repo), at: now(), ..read_image(repo) })
+    let had = read_image(repo)
+    let script = recipe(repo)
+    save(image_path(repo), core.Image { build: .Building, spare: (had.build == .Ready || had.spare) && had.script == script, stage: .Download, stage_at: now(), began: now(), script, at: now(), ..had })
     let _ = run("/bin/sh", ["-c", "nohup \"$$1\" image \"$$2\" >/dev/null 2>&1 &", "sh", self_path(), repo.clone()]) ?? ""
 }
 
 fn obey(o: core.Order, mut s: core.State, mut m: Memory) needs { World } {
     match o.verb {
-        .Rebuild => { std.sys.Fs.remove(kept_path(o.name)) ?? (); build_apart(o.name) }
+        .Rebuild => if !builds(o.name) { std.sys.Fs.remove(kept_path(o.name)) ?? (); build_apart(o.name) }
         .Refresh => { m.reached_at = 0; m.resting = [] }
         .LookForUpdate => s.update.at = 0
         .InstallUpdate => s.update = install_update(s.update)
