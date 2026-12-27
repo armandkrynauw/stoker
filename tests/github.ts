@@ -36,13 +36,13 @@ const server = Bun.serve({
     if (u.pathname === "/queue") { const run = next++; for (const name of (u.searchParams.get("names") ?? "test").split(",")) jobs.push({ id: next++, run, name, status: "queued", conclusion: null, runner: null, event: u.searchParams.get("event") ?? "push", branch: u.searchParams.get("branch") ?? "main", created: Date.now(), started: 0, ended: 0 }); return send("ok"); }
     if (u.pathname === "/seen") return Response.json({ seen, jobs, runners: [...runners.values()] });
     if (u.pathname === "/blob") return blob(req);
-    if (req.headers.get("authorization") !== "Bearer good") return new Response("{}", { status: 401 });
-    if (u.pathname.startsWith("/repos/armandkrynauw/stoker/releases/") && process.env.RELEASE_DIR) {
+    if (u.pathname.includes("/releases/") && process.env.RELEASE_DIR) {
       const zip = await Bun.file(`${process.env.RELEASE_DIR}/Stoker.zip`).bytes();
       if (u.pathname.endsWith("/assets/1")) return new Response(zip);
       const version = (await Bun.file(`${process.env.RELEASE_DIR}/version`).text()).trim();
-      return send({ tag_name: `v${version}`, html_url: "https://github.com", assets: [{ name: "Stoker.zip", url: `http://localhost:${server.port}/repos/armandkrynauw/stoker/releases/assets/1`, digest: `sha256:${new Bun.CryptoHasher("sha256").update(zip).digest("hex")}` }] });
+      return send({ tag_name: `v${version}`, html_url: "https://github.com", assets: [{ name: "Stoker.zip", url: `http://localhost:${server.port}/releases/assets/1`, digest: `sha256:${new Bun.CryptoHasher("sha256").update(zip).digest("hex")}` }] });
     }
+    if (req.headers.get("authorization") !== "Bearer good") return new Response("{}", { status: 401 });
     if (u.pathname.startsWith("/repos/test/broken/")) return new Response("{}", { status: 404 });
     if (u.pathname === "/rate_limit") return new Response("{}", { headers: { "github-authentication-token-expiration": iso(Date.now() + 80 * 86400e3)!.replace("T", " ").replace("Z", " UTC") } });
     if (u.pathname.endsWith("/logs")) return Response.redirect(`http://localhost:${server.port}/blob`, 302);
