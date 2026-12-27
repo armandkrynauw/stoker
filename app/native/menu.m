@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "menu.h"
 
 /// The program in the menu bar has no place in the Dock, whatever a window asks for.
 @interface StokerMenu : NSApplication <NSApplicationDelegate>
@@ -7,14 +7,13 @@
 - (BOOL)setActivationPolicy:(NSApplicationActivationPolicy)policy { return [super setActivationPolicy:NSApplicationActivationPolicyAccessory]; }
 @end
 
-enum { NOTHING, PRESSED, ELSEWHERE };
 enum { FINE, WAITS, BROKEN };
 
 static NSStatusItem *item;
 static NSString *shown;
 static int event;
 
-static void tell(int what) {
+void stoker_menu_tell(int what) {
     event = what;
     // Ends the wait for something to happen.
     [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
@@ -23,7 +22,7 @@ static void tell(int what) {
 @interface StokerItem : NSObject
 @end
 @implementation StokerItem
-- (void)press:(id)sender { tell(PRESSED); }
+- (void)press:(id)sender { stoker_menu_tell(PRESSED); }
 @end
 
 /// Puts Stoker in the menu bar.
@@ -37,8 +36,8 @@ void stoker_menu_start(void) {
     [item.button sendActionOn:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown];
     item.button.imagePosition = NSImageLeading;
     // A click on the item itself is in this program, so it is none of these.
-    [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown handler:^(NSEvent *e) { tell(ELSEWHERE); }];
-    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:nil usingBlock:^(NSNotification *n) { tell(ELSEWHERE); }];
+    [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown handler:^(NSEvent *e) { stoker_menu_tell(ELSEWHERE); }];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:nil usingBlock:^(NSNotification *n) { stoker_menu_tell(ELSEWHERE); }];
 }
 
 /// The furnace of the app's icon: bars at rest, a fire while jobs run. A colour says that something is wrong; without one it takes the menu bar's.
@@ -88,20 +87,27 @@ void stoker_menu_show(int lit, int alarm, const char *number, size_t number_leng
     item.button.toolTip = said;
 }
 
-/// Marks the item while its panel is open.
-void stoker_menu_open(int open) { [item.button highlight:open != 0]; }
+void stoker_menu_mark(bool open) { [item.button highlight:open]; }
 
-/// What was clicked since the last call, with the middle and the bottom of the item, and the left and right edge of its screen.
-int stoker_menu_next(float *place, size_t count) {
+void stoker_menu_place(NSPoint *hangs, NSRect *screen) {
+    NSWindow *bar = item.button.window;
+    NSRect at = [bar convertRectToScreen:[item.button convertRect:item.button.bounds toView:nil]];
+    *screen = (bar.screen ?: NSScreen.mainScreen).visibleFrame;
+    *hangs = NSMakePoint(NSMidX(at), MIN(NSMinY(at), NSMaxY(*screen)));
+}
+
+/// Waits until something happens, but no longer than `ms`, and answers what.
+int stoker_menu_wait(uint32_t ms) {
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:ms / 1000.0];
+    while (event == NOTHING) {
+        @autoreleasepool {
+            NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
+            if (!e) break;
+            [NSApp sendEvent:e];
+        }
+    }
     int what = event;
     event = NOTHING;
-    if (count < 4 || !item.button.window) return what;
-    NSRect at = [item.button.window convertRectToScreen:[item.button convertRect:item.button.bounds toView:nil]];
-    NSRect screen = (item.button.window.screen ?: NSScreen.mainScreen).visibleFrame;
-    place[0] = NSMidX(at);
-    place[1] = MIN(NSMinY(at), NSMaxY(screen));
-    place[2] = NSMinX(screen);
-    place[3] = NSMaxX(screen);
     return what;
 }
 
