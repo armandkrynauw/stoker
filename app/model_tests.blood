@@ -88,10 +88,10 @@ test "a refused address is never shown, only the repository it belongs to" {
 test "the menu bar counts running jobs, and says what stops new ones" {
     let busy = core.Runner { name: "a", repo: "a/b", phase: .Busy, job: .Some(core.Job { id: 1, repo: "a/b", name: "test", workflow: "CI", branch: "main", url: "", outcome: .Running, since: 0, took: 0, memory_gb: 2 }) }
     let m = Model { st: core.State { runners: [busy, core.Runner { name: "b", repo: "a/b", phase: .Ready }] } }
-    assert m.sign() == ("flame.fill", "1", "Stoker: 1 job is running")
+    assert m.sign() == (1, .Fine, "Stoker: 1 job is running")
     m.cfg.paused = true
-    assert m.sign() == ("pause.circle", "1", "Stoker: Paused")
+    assert m.sign() == (1, .Waits, "Stoker: Paused")
     m.now = 1000
-    assert m.sign().0 == "exclamationmark.triangle"
-    assert Model {}.sign().0 == "flame"
+    assert m.sign().1 == .Broken
+    assert Model {}.sign() == (0, .Fine, "Stoker: no job is running")
 }

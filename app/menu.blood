@@ -3,7 +3,7 @@ namespace stoker
 
 pub extern service MenuBar {
     fn start() = "stoker_menu_start"
-    fn show(symbol: [u8], number: [u8], about: [u8]) = "stoker_menu_show"
+    fn show(lit: i32, alarm: i32, number: [u8], about: [u8]) = "stoker_menu_show"
     fn mark(open: i32) = "stoker_menu_open"
     fn next(mut place: [f32]) -> i32 = "stoker_menu_next"
     fn light() -> i32 = "stoker_menu_light"
@@ -28,15 +28,17 @@ pub struct Menu {
     leave: Option<Page> = .None
 }
 
-/// The icon, the number beside it, and what both mean.
-pub fn Model.sign(m: Model) -> (str, str, str) {
+/// What the icon's colour says: nothing, that new jobs wait, or that something is wrong. `native/menu.m` has the same list.
+@derive(Copy, Eq)
+pub enum Alarm { Fine, Waits, Broken }
+
+/// How many jobs run, what the icon warns of, and both in words.
+pub fn Model.sign(m: Model) -> (u64, Alarm, str) {
     let busy = 0u64
     for r in m.st.runners { if r.job is .Some(_) { busy += 1 } }
-    let number = if busy > 0 { "$busy" } else { "" }
-    let waits = m.cfg.paused || !m.st.hold.is_empty() && m.st.problem.is_empty()
-    if m.trouble() is .Some(t) { return (if waits && !m.asleep() { "pause.circle" } else { "exclamationmark.triangle" }, number, "Stoker: ${t.title}") }
-    if busy == 0 { return ("flame", "", "Stoker: no job is running") }
-    ("flame.fill", number, if busy == 1 { "Stoker: 1 job is running" } else { "Stoker: $busy jobs are running" })
+    let waits = m.cfg.paused || m.st.problem.is_empty()
+    if m.trouble() is .Some(t) { return (busy, if waits && !m.asleep() { .Waits } else { .Broken }, "Stoker: ${t.title}") }
+    (busy, .Fine, if busy == 0 { "Stoker: no job is running" } else if busy == 1 { "Stoker: 1 job is running" } else { "Stoker: $busy jobs are running" })
 }
 
 /// Known before anything is drawn, because the panel is as tall as what is in it.
@@ -190,8 +192,9 @@ fn look_again(mut m: Model) needs { engine.World, engine.Kept, MenuBar } {
     m.st = engine.read_state()
     m.mac_light = MenuBar.light() == 1
     try { m.cfg = store.config()? } catch { _ => () }
-    let (symbol, number, about) = m.sign()
-    MenuBar.show(std.bytes.of_str(symbol), std.bytes.of_str(number), std.bytes.of_str(about))
+    let (busy, alarm, about) = m.sign()
+    let number = if busy > 0 { "$busy" } else { "" }
+    MenuBar.show(if busy > 0 { 1 } else { 0 }, match alarm { .Fine => 0, .Waits => 1, .Broken => 2 }, std.bytes.of_str(number), std.bytes.of_str(about))
 }
 
 /// The window may have changed the other settings a moment ago.

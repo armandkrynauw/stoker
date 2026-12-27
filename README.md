@@ -38,7 +38,7 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Git LFS, the GitHub CL
 
 ## Good to know
 
-- **Menu bar.** The flame shows how many jobs run. Click it for CPU, memory and the jobs. You can close the window, and turn the flame off in Settings.
+- **Menu bar.** The furnace burns while jobs run and shows how many. Yellow means that new jobs wait, red that something is wrong. Click it for CPU, memory and the jobs. You can close the window, and turn the furnace off in Settings.
 - **Memory.** None while idle, and up to 2 GB for each running job. You can change the limit.
 - **Start time.** A job waits a few seconds for its machine. Set **Kept ready** to skip the wait.
 - **Downloads.** Packages from Bun, npm, pnpm, Yarn, pip, uv, Cargo, Go, Gradle, Maven and NuGet are kept for the next job, with no change to your workflow. Only a passed job on the default branch can change what is kept.
