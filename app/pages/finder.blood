@@ -7,6 +7,8 @@ const FOUND_ROW: f32 = 38.0
 const FOUND_PAD: f32 = 6.0
 const ASK_H: f32 = 50.0
 const ABOVE: f32 = 96.0
+/// With Control, these go down and up, as in Vim.
+const FOUND_KEYS: [(u32, u32); 2] = [('j', 'k'), ('n', 'p')]
 
 /// The field's place in the window, for moving the keyboard to it.
 fn finder_field() -> ui.Id { ui.Id.root().child("window").child("finder").child("center").child("panel").child("ask").child("field") }
@@ -28,6 +30,10 @@ fn finder(m: Model, p: Pal, mut v: ui.View<Msg>) {
                     v.on_key(.Escape, ui.Mods {}, .Find(false))
                     v.on_key(.Down, ui.Mods {}, .Step { down: true, view })
                     v.on_key(.Up, ui.Mods {}, .Step { down: false, view })
+                    for (down, up) in FOUND_KEYS {
+                        v.on_key(.Char(down), ui.Mods { ctrl: true }, .Step { down: true, view })
+                        v.on_key(.Char(up), ui.Mods { ctrl: true }, .Step { down: false, view })
+                    }
                     v.on_key(.Enter, ui.Mods {}, .Choose(m.picked))
                 }
                 v.key(.Escape, ui.Mods {}, .Find(false))
