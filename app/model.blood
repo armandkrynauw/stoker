@@ -82,6 +82,8 @@ pub struct Sums { all: Option<core.Usual>, saved: i64, days: Vec<core.Day>, kind
 pub struct Model {
     cfg: core.Config = core.Config {}
     st: core.State = core.State {}
+    /// What Stoker takes of the Mac, measured here every second after what the helper saw before.
+    usage: core.Usage = core.Usage {}
     page: Page = .Runners
     /// Whether macOS is light, whatever the owner chose here.
     mac_light: bool = false

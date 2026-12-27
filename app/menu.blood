@@ -14,6 +14,8 @@ pub extern service MenuBar {
 const LISTED: u64 = 5
 /// How often the icon is looked at again while the panel is closed.
 const REST_MS: u64 = 2000
+/// The panel's graphs have a point for every second.
+const PANEL_PARTS: u64 = 120
 /// What `wait` answers: a click on the icon, one elsewhere, and from `ACTS` on what was pressed in the panel. `native/menu.h` has the same list.
 const PRESSED: i32 = 1
 const ELSEWHERE: i32 = 2
@@ -79,7 +81,7 @@ fn panel_of(m: Model) -> (Panel, Vec<Msg>) {
 fn gauges(m: Model, p: Pal) -> Vec<Gauge> {
     let u = m.st.usage
     let now = u.latest(m.now)
-    let past = if now is .Some(_) { u.over_time(m.now, USAGE_PARTS) } else { [] }
+    let past = if now is .Some(_) { u.over_time(m.now, PANEL_PARTS) } else { [] }
     let all = std.num.max(1, u.memory_mb).to_f32()
     [
         Gauge { name: "CPU", value: if now is .Some(l) { "${core.cores(l.cpu, u.cpus)} of ${u.cpus}" } else { "" }, ink: parts(p.fire), shares: [l.cpu.to_f32() / 100.0 for l in past] }
@@ -87,17 +89,18 @@ fn gauges(m: Model, p: Pal) -> Vec<Gauge> {
     ]
 }
 
-fn open_menu() -> u8 needs { engine.World, MenuBar, ui.desktop.CredentialHost } {
+fn open_menu() -> u8 needs { engine.World, engine.Processes, MenuBar, ui.desktop.CredentialHost } {
     engine.make_home()
     let lock = try { std.sys.Fs.lock_path_within(engine.menu_lock(), std.time.seconds(2))? } catch { std.sys.IoError { .. } => return 0u8 }
     defer lock.release()
     try { provide { sql.sqlite.Open(engine.database_path(), .{}) } { try { engine.prepare_database()?; run_menu(); 0u8 } catch { _ => 1u8 } } } catch { _ => 1u8 }
 }
 
-fn run_menu() needs { engine.World, engine.Kept, MenuBar, ui.desktop.CredentialHost } {
+fn run_menu() needs { engine.World, engine.Kept, engine.Processes, MenuBar, ui.desktop.CredentialHost } {
     let m = Model {}
     let age = engine.own_age()
     let open = false
+    let meter = engine.Meter {}
     let msgs: Vec<Msg> = []
     MenuBar.start()
     look_again(mut m)
@@ -115,6 +118,8 @@ fn run_menu() needs { engine.World, engine.Kept, MenuBar, ui.desktop.CredentialH
         look_again(mut m)
         if !m.cfg.menu || engine.is_gone(age) { break }
         if open {
+            if !was { meter = engine.Meter {}; m.usage = core.Usage {} }
+            measure(mut m, mut meter)
             let (panel, does) = panel_of(m)
             msgs = move does
             MenuBar.panel(std.bytes.of_str(std.json.encode(panel)))
