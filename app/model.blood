@@ -152,6 +152,12 @@ fn write_limit(l: Limit, mut c: core.Config, repo: str, n: u64) {
 
 pub fn Model.light(m: Model) -> bool { match m.cfg.look { .System => m.mac_light, .Light => true, .Dark => false } }
 
+/// Both change together. With a new second and the old part of it, graphs would jump ahead and back.
+pub fn Model.set_clock(mut m: Model, millis: i64) {
+    m.now = millis / 1000
+    m.part = if m.still { 1.0 } else { (millis % 1000).to_f32() / 1000.0 }
+}
+
 /// Whether the open page has a graph that moves.
 pub fn Model.moves(m: Model) -> bool {
     if m.still { return false }

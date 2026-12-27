@@ -72,15 +72,17 @@ pub struct Usage {
     /// What the Mac has.
     pub cpus: u64 = 0
     pub memory_mb: u64 = 0
-    /// The looks of the last `USAGE_SECONDS`, with `cpu` as a share of all its CPUs.
+    /// The looks of the last `USAGE_SECONDS` and the one before them, with `cpu` as a share of all its CPUs.
     pub looks: Vec<Load> = []
 }
 
 pub const USAGE_SECONDS: i64 = 120
 
-/// Adds a look and lets go of the old ones.
+/// Adds a look and lets go of the old ones. The last of those stays, because it says how a graph starts until the look after it.
 pub fn Usage.add(mut u: Usage, look: Load) {
-    u.looks.retain { l => l.at > look.at - USAGE_SECONDS && l.at < look.at }
+    let start: i64 = 0
+    for l in u.looks { if l.at <= look.at - USAGE_SECONDS { start = std.num.max(start, l.at) } }
+    u.looks.retain { l => l.at >= start && l.at < look.at }
     u.looks.push(look)
 }
 

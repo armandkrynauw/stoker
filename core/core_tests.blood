@@ -192,8 +192,10 @@ test "the usage over time holds every peak and has no gaps" (_seed: u64, gaps: [
         u.add(Load { at, cpu, memory_mb: 5 })
     }
     let past = u.over_time(at, 60)
+    // Only the first look may be older, and then the graph is known from its start.
+    assert u.looks[1].at > at - USAGE_SECONDS
+    assert u.looks[0].at > at - USAGE_SECONDS || past[0].cpu > 0
     for l in u.looks {
-        assert at - l.at < USAGE_SECONDS
         if l.at >= past[0].at { highest = std.num.max(highest, l.cpu) }
     }
     let seen = false
