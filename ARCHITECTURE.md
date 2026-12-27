@@ -1,6 +1,6 @@
 # Architecture
 
-Stoker is one program with five jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`) and one Linux machine (`machine`).
+Stoker is one program with six jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`), one Linux machine (`machine`) and the start of one runner (`light`).
 
 ## Packages
 
@@ -25,6 +25,7 @@ The window, the menu bar and the helper only share files in `~/Library/Applicati
 - The menu bar writes `page` to have the window open at that page.
 - An image build writes how far it is in `images/`.
 - A machine is a folder in `machines/`. Its process holds a lock on the `held` file there for as long as it lives, so the helper can find it again after a restart.
+- The start of a runner writes how far it is in `start.json` in that folder.
 
 ## The menu bar
 
@@ -47,8 +48,9 @@ The helper asks GitHub for the newest release once an hour. It downloads a later
 1. The helper asks GitHub which jobs wait for the `stoker` label.
 2. `core.plan` answers which runners to start and which to let go.
 3. The engine copies the repository's image, which takes no space until something is written, and starts a machine from the copy.
-4. The machine registers with GitHub for one job. While it runs, the helper reads its CPU, memory and log.
-5. When the runner ends, the machine is deleted.
+4. A process of its own registers the machine with GitHub for one job and starts the runner in it, so the helper never waits for a machine to boot.
+5. The runner says that it has a job, and GitHub says which one. While it runs, the helper reads its CPU, memory and log.
+6. When the runner ends, the machine is deleted and the next one starts. Only then does the helper ask how the job ended and save its log.
 
 ## Downloads that are kept
 

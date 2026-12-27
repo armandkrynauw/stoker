@@ -60,7 +60,7 @@ const server = Bun.serve({
     if (u.pathname.endsWith("/actions/runs")) {
       const want = u.searchParams.get("status"); const ids = [...new Set(jobs.map((j) => j.run))];
       const of = (id: number) => { const m = jobs.filter((j) => j.run === id); return m.every((j) => j.status === "completed") ? "completed" : m.every((j) => j.status === "queued") ? "queued" : "in_progress"; };
-      return send({ workflow_runs: ids.filter((id) => of(id) === want).map((id) => ({ id })) });
+      return send({ workflow_runs: ids.filter((id) => of(id) === want).map((id) => { const j = jobs.find((x) => x.run === id)!; return { id, event: j.event, head_branch: j.branch }; }) });
     }
     return new Response("{}", { status: 404 });
   },

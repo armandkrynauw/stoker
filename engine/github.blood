@@ -5,14 +5,38 @@ fn api() -> str needs { std.sys.Env } { std.sys.Env.var("STOKER_API") ?? "https:
 
 /// Calls GitHub. Unchanged answers come from the cache and do not count against the hourly limit.
 fn github(method: str, path: str, body: str, token: str) -> str needs { World } fails { Trouble } {
+    let args = call_of(method, path, body)
+    answer_of(method, path, run_secret("/usr/bin/curl", args, sign(token), 20)?)?
+}
+
+/// Reads several paths at the same time.
+fn github_all(paths: Vec<str>, token: str) -> Vec<str> needs { World, std.tasks.Tasks } fails { Trouble } {
+    let calls = [call_of("GET", p, "") for p in paths]
+    let signed = sign(token)
+    let said = std.tasks.par_map(calls, { args => try run_secret("/usr/bin/curl", args, signed, 20) })
+    let answers: Vec<str> = []
+    for i in 0..paths.len() { answers.push(answer_of("GET", paths[i], said[i].clone()?)?) }
+    answers
+}
+
+fn sign(token: str) -> str { "header = \"Authorization: Bearer $token\"\n" }
+
+fn kept_answer(path: str) -> str needs { std.sys.Env } { "${home()}/cache/${mark(path)}" }
+
+fn call_of(method: str, path: str, body: str) -> Vec<str> needs { World } {
     let args: Vec<str> = ["-sS", "-m", "15", "--config", "-", "-X", method.clone(), "-w", "\n%{http_code}", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28"]
-    let kept = "${home()}/cache/${mark(path)}"
-    let cached = method == "GET"
-    if cached { for a in ["--etag-save", "$kept.new"] { args.push(a.clone()) } }
-    if cached && (std.sys.Fs.exists("$kept.json") ?? false) { for a in ["--etag-compare", "$kept.tag"] { args.push(a.clone()) } }
+    let kept = kept_answer(path)
+    if method == "GET" {
+        for a in ["--etag-save", "$kept.new"] { args.push(a.clone()) }
+        if std.sys.Fs.exists("$kept.json") ?? false { for a in ["--etag-compare", "$kept.tag"] { args.push(a.clone()) } }
+    }
     if !body.is_empty() { args.push("-d"); args.push(body.clone()) }
     args.push("${api()}$path")
-    let said = run_secret("/usr/bin/curl", args, "header = \"Authorization: Bearer $token\"\n", 20)?
+    args
+}
+
+fn answer_of(method: str, path: str, said: str) -> str needs { World } fails { Trouble } {
+    let kept = kept_answer(path)
     let cut = said.len() - std.num.min(said.len(), 3)
     let code = said[cut..].clone()
     let answer = said[0..cut].trim()
@@ -26,7 +50,7 @@ fn github(method: str, path: str, body: str, token: str) -> str needs { World } 
             else { "GitHub answered $code" })
     }
     // The tag goes last, and only with a whole answer: curl empties the file for one that did not change.
-    if cached {
+    if method == "GET" {
         try {
             std.sys.Fs.write_atomic("$kept.json", answer)?
             std.sys.Fs.write_atomic("$kept.tag", std.sys.Fs.read_text("$kept.new")?)?
@@ -102,23 +126,28 @@ fn repos_reached(token: str) -> Vec<str> needs { World } fails { Trouble } {
     names
 }
 
-/// Every unfinished run's jobs that these runners can take, with the name of the runner that has each.
-fn jobs_open(repo: str, token: str) -> Vec<(core.Job, str)> needs { World } fails { Trouble } {
-    let found: Vec<(core.Job, str)> = []
-    let seen: Vec<u64> = []
-    for status in ["queued", "in_progress"] {
-        let runs = understand<GhRuns>(github("GET", "/repos/$repo/actions/runs?status=$status&per_page=100", "", token)?)?
-        for r in runs.workflow_runs {
-            if seen.contains(r.id) { continue }
-            seen.push(r.id)
-            // A matrix can have 256 jobs.
-            for n in 1..11 {
-                let page = understand<GhJobs>(github("GET", "/repos/$repo/actions/runs/${r.id}/jobs?per_page=100&page=$n", "", token)?)?
-                // Other states wait for a person or for another run, not for a runner.
-                for j in page.jobs { if core.takes(j.labels) && (j.status == "queued" || j.status == "in_progress") { found.push((job_of(repo, j), owned(j.runner_name))) } }
-                if page.jobs.len() < 100 { break }
-            }
+/// A job that a runner can take, the name of the runner that has it, and what started its run.
+struct Open { job: core.Job, runner: str, event: str }
+
+/// The jobs of every unfinished run that these runners can take.
+fn jobs_open(repo: str, token: str) -> Vec<Open> needs { World, std.tasks.Tasks } fails { Trouble } {
+    let runs: Vec<GhRun> = []
+    for list in github_all(["/repos/$repo/actions/runs?status=$s&per_page=100" for s in ["queued", "in_progress"]], token)? {
+        for r in understand<GhRuns>(list)?.workflow_runs { if !runs.any({ had => had.id == r.id }) { runs.push(r.clone()) } }
+    }
+    let found: Vec<Open> = []
+    // A matrix can have 256 jobs.
+    for n in 1..11 {
+        let more: Vec<GhRun> = []
+        let pages = github_all(["/repos/$repo/actions/runs/${r.id}/jobs?per_page=100&page=$n" for r in runs], token)?
+        for i in 0..runs.len() {
+            let page = understand<GhJobs>(pages[i])?
+            // Other states wait for a person or for another run, not for a runner.
+            for j in page.jobs { if core.takes(j.labels) && (j.status == "queued" || j.status == "in_progress") { found.push(Open { job: job_of(repo, j), runner: owned(j.runner_name), event: runs[i].event.clone() }) } }
+            if page.jobs.len() == 100 { more.push(runs[i].clone()) }
         }
+        if more.is_empty() { break }
+        runs = move more
     }
     found
 }

@@ -224,13 +224,14 @@ umount $work
 echo changed
 "#
 
-/// Prints whether the runner is alive, its CPU time in microseconds and its memory in kilobytes.
+/// Prints whether the runner is alive, its CPU time in microseconds, its memory in kilobytes, and a line more once it has a job.
 /// Argument: the time, because a clock stands still while the Mac sleeps.
 const PROBE: str = r#"
 [ $(($1 - $(date +%s))) -gt 5 ] && date -s "@$1" > /dev/null
 systemctl is-active stoker-runner
 awk '/^usage_usec/ {print $2}' /sys/fs/cgroup/cpu.stat
 awk '/^MemTotal/ {all=$2} /^MemAvailable/ {print all-$2}' /proc/meminfo
+journalctl -u stoker-runner --no-pager -o cat | grep -m 1 -o 'Running job:' || true
 "#
 
 /// Prints the end of what the running step has said. The runner keeps it in a file until the step ends, without its secrets.

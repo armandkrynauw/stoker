@@ -21,6 +21,14 @@ test "waiting jobs start before spare runners, up to the limit" {
     assert steps == [Move.Start { repo: "b/b" }, Move.Start { repo: "b/b" }, Move.Start { repo: "b/b" }]
 }
 
+test "a job that a runner has just taken gets no second runner" {
+    let c = Config { repos: kept(0, 0) }
+    assert plan(c, [runner("x", "b/b", .Busy)], [job(1, "b/b")], true, 0).is_empty()
+    assert plan(c, [runner("x", "b/b", .Busy)], [job(1, "b/b"), job(2, "b/b")], true, 0) == [Move.Start { repo: "b/b" }]
+    let known = Runner { job: .Some(job(1, "b/b")), ..runner("x", "b/b", .Busy) }
+    assert plan(c, [known], [job(2, "b/b")], true, 0) == [Move.Start { repo: "b/b" }]
+}
+
 test "a spare runner makes way for another repository's job" {
     let c = Config { max: 1, ..config() }
     assert plan(c, [runner("x", "a/a", .Ready)], [job(1, "b/b")], true, 0) == [Move.Retire { name: "x" }]

@@ -57,6 +57,8 @@ pub struct Runner {
     pub sampled_ms: u64 = 0
     /// Since when its machine has not answered, or 0.
     pub silent: i64 = 0
+    /// Whether its job may run merged code, so that its downloads may be worth keeping.
+    pub merged: bool = true
     /// Which version of the repository's kept downloads its disk was copied from.
     pub kept: i64 = 0
 }
