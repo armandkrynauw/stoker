@@ -173,3 +173,29 @@ test "only a later version is an update" (_seed: u64, a: [u8; 3], b: [u8; 3]) {
     assert (one == two) == (!is_newer(one, two) && !is_newer("v$two", one))
     assert is_newer("v1.10.0", "1.9.9") && !is_newer("1.0.0-beta", "0.9.0") && !is_newer("1.0.0", "")
 }
+
+test "the usage over time holds every peak and has no gaps" (_seed: u64, gaps: [u8; 40], cpus: [u8; 40]) {
+    let u = Usage {}
+    let at: i64 = 1_000_000
+    let highest: u64 = 0
+    for i in 0..40u64 {
+        at += (gaps[i] % 30u8).to_i64() + 1
+        let cpu = (cpus[i] % 100u8).to_u64() + 1
+        u.add(Load { at, cpu, memory_mb: 5 })
+    }
+    let past = u.over_time(at, 60)
+    for l in u.looks {
+        assert at - l.at < USAGE_SECONDS
+        if l.at >= past[0].at { highest = std.num.max(highest, l.cpu) }
+    }
+    let seen = false
+    let peak: u64 = 0
+    for l in past {
+        assert !seen || l.cpu > 0
+        seen = seen || l.cpu > 0
+        peak = std.num.max(peak, l.cpu)
+    }
+    assert past.len() == 60 && past[59].cpu >= u.looks[u.looks.len() - 1].cpu
+    assert peak == std.num.max(highest, past[0].cpu)
+    assert u.latest(at + 200) is .None
+}

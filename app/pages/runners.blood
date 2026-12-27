@@ -7,11 +7,14 @@ const CARDS: u64 = 6
 const GAP: f32 = 12.0
 const RUNNER_H: f32 = 152.0
 const CHART_H: f32 = 52.0
+const USAGE_H: f32 = 92.0
+const USAGE_PARTS: u64 = 60
 
 fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
     frame(mut v, "runners", "Runners", .None, p, { mut v =>
         if !m.cfg.paused { press(mut v, "pause", "Pause", p, .Pause) }
     }) { mut v =>
+        mac_usage(m, p, mut v)
         let places = std.num.max(m.cfg.max, m.st.runners.len())
         if m.st.runners.is_empty() { at_rest(p, mut v) } else if places <= CARDS { runner_grid(m, places, p, mut v) } else { runner_rows(m, places, p, mut v) }
         if !m.st.waiting.is_empty() {
@@ -27,6 +30,18 @@ fn runners_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
                 if m.recent.len() > 5 { v.row("more", ui.Box { h: .Hug }) { mut v => press(mut v, "all", "Show all jobs", p, .Go(.Jobs)) } }
             }
         }
+    }
+}
+
+/// What Stoker takes of the Mac now, and took in the last minutes.
+fn mac_usage(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let u = m.st.usage
+    let now = u.latest(m.now)
+    let past = if now is .Some(_) { u.over_time(m.now, USAGE_PARTS) } else { [] }
+    let w = (inner(mut v) - GAP) / 2.0
+    v.row("usage", ui.Box { h: .Hug, gap: GAP }) { mut v =>
+        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${l.cpu}% of this Mac" } else { "" }, w, [l.cpu for l in past], 100, USAGE_H, p.fire, p)
+        meter(mut v, "memory", "Memory", if now is .Some(l) { "${core.size(l.memory_mb)} of ${u.memory_mb / 1024} GB" } else { "" }, w, [l.memory_mb for l in past], u.memory_mb, USAGE_H, p.accent, p)
     }
 }
 

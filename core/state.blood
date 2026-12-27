@@ -63,6 +63,54 @@ pub struct Runner {
 @derive(std.Json, Eq, Copy)
 pub enum Build { Missing, Building, Ready, Failed }
 
+/// What Stoker takes of the Mac, with everything it runs.
+@derive(std.Json, Eq)
+pub struct Usage {
+    /// What the Mac has.
+    pub cpus: u64 = 0
+    pub memory_mb: u64 = 0
+    /// The looks of the last `USAGE_SECONDS`, with `cpu` as a share of all its CPUs.
+    pub looks: Vec<Load> = []
+}
+
+pub const USAGE_SECONDS: i64 = 600
+
+/// Adds a look and lets go of the old ones.
+pub fn Usage.add(mut u: Usage, look: Load) {
+    u.looks.retain { l => l.at > look.at - USAGE_SECONDS && l.at < look.at }
+    u.looks.push(look)
+}
+
+/// The newest look, unless the helper has not looked for a while.
+pub fn Usage.latest(u: Usage, now: i64) -> Option<Load> {
+    if u.looks.is_empty() { return .None }
+    let l = u.looks[u.looks.len() - 1]
+    if now - l.at < 90 { .Some(l) } else { .None }
+}
+
+/// The last `USAGE_SECONDS` in `parts` of the same length, each with the highest look in it. A part without one
+/// repeats the part before it, because the helper looks less often while machines start.
+pub fn Usage.over_time(u: Usage, now: i64, parts: u64) -> Vec<Load> {
+    let one = USAGE_SECONDS / parts.to_i64()
+    let end = now / one * one + one
+    let out = [Load { at: end - (parts - i).to_i64() * one, cpu: 0, memory_mb: 0 } for i in 0..parts]
+    let had = Load { at: 0, cpu: 0, memory_mb: 0 }
+    let next: u64 = 0
+    for part in mut out {
+        let any = false
+        while next < u.looks.len() && u.looks[next].at < part.at + one {
+            let l = u.looks[next]
+            next += 1
+            if l.at < part.at { had = l; continue }
+            had = if any { Load { at: l.at, cpu: std.num.max(had.cpu, l.cpu), memory_mb: std.num.max(had.memory_mb, l.memory_mb) } } else { l }
+            any = true
+        }
+        part.cpu = had.cpu
+        part.memory_mb = had.memory_mb
+    }
+    out
+}
+
 /// What an image build does, in this order.
 @derive(std.Json, Eq, Copy)
 pub enum Stage { Download, Install, Script, Finish }
@@ -108,6 +156,7 @@ pub struct State {
     pub update: Update = Update {}
     pub images: Vec<Image> = []
     pub workflows: Vec<Workflow> = []
+    pub usage: Usage = Usage {}
     /// What the shared downloads take on disk.
     pub downloads_mb: u64 = 0
     /// Why no runner may start now, or empty.

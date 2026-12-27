@@ -3,6 +3,8 @@
 namespace engine
 
 extern service Virtualization { fn host(folder: [u8], boot: [u8], mac: [u8], cpus: u32, memory_gb: u32, keep: i32) -> i32 = "stoker_machine"; }
+/// Fills `sums` with the CPU time in nanoseconds since the first call, the bytes of memory, and the CPUs and bytes that the Mac has.
+pub extern service Processes { fn usage(home: [u8], mut sums: [u64]) = "stoker_usage"; }
 
 /// A machine that a job runs in. The others are the ones that images are built in.
 const RUNS: str = "run-"
