@@ -5,6 +5,8 @@ const WIDE: f32 = 980.0
 const TALL: f32 = 680.0
 /// How many finished jobs the lists hold.
 const JOBS_LISTED: u64 = 100
+/// How many finished jobs of a short list are shown with what they used.
+const JOBS_DRAWN: u64 = 8
 
 impl ui.App<Msg> for Model {
     fn draw(m: Model, mut v: ui.View<Msg>) { draw(m, mut v) }
@@ -15,7 +17,7 @@ fn shell(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, "Stoker", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size.new(WIDE, TALL), min: .Some(ui.app.Size.new(780.0, 480.0)) }
         theme: if m.light() { .Light } else { .Dark }
-        capacity: 4000
+        capacity: 12000
     })
 }
 
@@ -40,10 +42,10 @@ fn run_window(move m: Model) needs { engine.World, engine.Kept, ui.WindowHost, u
     r.set_idle_wait_ms(1000)
     let shown = 0i64
     let age = engine.own_age()
-    let open = (m.page.clone(), m.only_failed)
+    let open = (m.page.clone(), m.only_failed, m.sheet)
     while r.next(mut m, shell, window_draw, on) {
-        let did = !m.todo.is_empty() || (m.page.clone(), m.only_failed) != open
-        open = (m.page.clone(), m.only_failed)
+        let did = !m.todo.is_empty() || (m.page.clone(), m.only_failed, m.sheet) != open
+        open = (m.page.clone(), m.only_failed, m.sheet)
         for t in std.mem.take(mut m.todo) { carry_out(t, mut m) }
         if !did && engine.now() == shown { continue }
         if asked() is .Some(page) { let _ = r.send(mut m, ui.app.MAIN, .Go(page.clone()), on) }
@@ -85,16 +87,42 @@ fn said(lines: Vec<str>) -> Vec<str> {
     [kept[i].clone() for i in kept.len() - std.num.min(kept.len(), LOG_LINES)..kept.len()]
 }
 
+fn draw_loads(mut jobs: Vec<core.Job>) needs { engine.Kept } fails { sql.Error } {
+    for i in 0..std.num.min(jobs.len(), JOBS_DRAWN) { jobs[i].load = store.samples(jobs[i].id)? }
+}
+
+/// Reads the open page of the list of jobs, unless what was read still fits.
+fn read_sheet(mut m: Model) needs { engine.Kept } fails { sql.Error } {
+    let live = m.live_runs()
+    if m.listing is .Some(s) { if s.no == m.sheet && s.only_failed == m.only_failed && s.live == live { return } }
+    let total = store.run_count(m.only_failed)?
+    let jobs = store.run_jobs(m.sheet * RUNS_SHOWN, RUNS_SHOWN, m.only_failed)?
+    if m.sheet == 0 {
+        for key in live {
+            for j in store.jobs_of_run(key)? { if !jobs.any({ o => o.id == j.id }) { jobs.push(j.clone()) } }
+        }
+    }
+    for j in mut jobs { j.load = store.samples(j.id)? }
+    m.listing = .Some(Sheet { no: m.sheet, only_failed: m.only_failed, live, total, jobs })
+}
+
 /// Reads finished jobs, but only when there is a new one or another page asks for more.
 fn read_jobs(mut m: Model) needs { engine.Kept, std.sys.Process } fails { sql.Error } {
     if m.read != .Some(m.st.kept) {
         m.recent = store.recent_jobs(JOBS_LISTED)?
+        draw_loads(mut m.recent)?
         m.found = .None
+        m.listing = .None
         m.past_from = .None
         m.read = .Some(m.st.kept)
     }
-    let (repo, only_failed) = m.wanted()
-    if (only_failed || !repo.is_empty()) && m.finished() is .None { m.found = .Some(Found { jobs: store.recent_jobs(JOBS_LISTED, repo, only_failed)?, repo, only_failed }) }
+    let repo = m.wanted()
+    if !repo.is_empty() && m.finished() is .None {
+        let jobs = store.recent_jobs(JOBS_LISTED, repo)?
+        draw_loads(mut jobs)?
+        m.found = .Some(Found { jobs, repo })
+    }
+    if m.page == .Jobs { read_sheet(mut m)? }
     if m.page == .Statistics && m.past_from != .Some(core.first_day(m.now, m.ahead, 30)) {
         m.ahead = engine.ahead_of_utc()
         let from = core.first_day(m.now, m.ahead, 30)

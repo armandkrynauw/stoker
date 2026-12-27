@@ -5,7 +5,7 @@ namespace store
 pub const DETAILED: u64 = 200
 
 @derive(sql.Row)
-struct JobRow { id: u64, repository: str, name: str, workflow: str, branch: str, url: str, outcome: str, started_at: i64, waited: i64, took: i64, memory_gb: u64, most_memory_mb: u64 }
+struct JobRow { id: u64, repository: str, name: str, workflow: str, branch: str, url: str, outcome: str, started_at: i64, waited: i64, took: i64, memory_gb: u64, most_memory_mb: u64, cpus: u64 }
 
 @derive(sql.Row)
 struct StepRow { name: str, outcome: str, started_at: i64, took: i64 }
@@ -17,7 +17,7 @@ fn word(o: core.Outcome) -> str { match o { .Waiting => "waiting", .Running => "
 fn outcome(s: str) -> core.Outcome { match s { "waiting" => .Waiting, "running" => .Running, "passed" => .Passed, "failed" => .Failed, _ => .Cancelled } }
 
 fn job_of(r: JobRow) -> core.Job {
-    core.Job { id: r.id, repo: r.repository.clone(), name: r.name.clone(), workflow: r.workflow.clone(), branch: r.branch.clone(), url: r.url.clone(), outcome: outcome(r.outcome), since: r.started_at, waited: r.waited, took: r.took, memory_gb: r.memory_gb }
+    core.Job { id: r.id, repo: r.repository.clone(), name: r.name.clone(), workflow: r.workflow.clone(), branch: r.branch.clone(), url: r.url.clone(), outcome: outcome(r.outcome), since: r.started_at, waited: r.waited, took: r.took, memory_gb: r.memory_gb, cpus: r.cpus }
 }
 
 /// Keeps a finished job with all it did. Keeping it twice changes nothing.
@@ -25,7 +25,7 @@ pub fn keep_job(j: core.Job) needs { sql.Db } fails { sql.Error } {
     let most = core.past_of(j).memory_mb
     sql.tx_write(|mut tx: sql.Tx| {
         let _ = tx.exec(sql"delete from jobs where id = ${j.id}")?
-        let _ = tx.exec(sql"insert into jobs (id, repository, name, workflow, branch, url, outcome, started_at, waited, took, memory_gb, most_memory_mb) values (${j.id}, ${j.repo}, ${j.name}, ${j.workflow}, ${j.branch}, ${j.url}, ${word(j.outcome)}, ${j.since}, ${j.waited}, ${j.took}, ${j.memory_gb}, $most)")?
+        let _ = tx.exec(sql"insert into jobs (id, repository, name, workflow, branch, url, outcome, started_at, waited, took, memory_gb, most_memory_mb, cpus) values (${j.id}, ${j.repo}, ${j.name}, ${j.workflow}, ${j.branch}, ${j.url}, ${word(j.outcome)}, ${j.since}, ${j.waited}, ${j.took}, ${j.memory_gb}, $most, ${j.cpus})")?
         for i in 0..j.steps.len() {
             let s = j.steps[i].clone()
             let _ = tx.exec(sql"insert into steps (job, place, name, outcome, started_at, took) values (${j.id}, $i, ${s.name}, ${word(s.outcome)}, ${s.since}, ${s.took})")?
@@ -36,8 +36,29 @@ pub fn keep_job(j: core.Job) needs { sql.Db } fails { sql.Error } {
 }
 
 /// The jobs that finished last, without their steps and samples: of one repository, or of all when `repo` is empty.
-pub fn recent_jobs(count: u64, repo: str = "", only_failed: bool = false) -> Vec<core.Job> needs { sql.Db } fails { sql.Error } {
-    [job_of(r) for r in sql"select * from jobs where ($repo = '' or repository = $repo) and (not $only_failed or outcome = 'failed') order by started_at desc, id desc limit $count".query_as<JobRow>()?]
+pub fn recent_jobs(count: u64, repo: str = "") -> Vec<core.Job> needs { sql.Db } fails { sql.Error } {
+    [job_of(r) for r in sql"select * from jobs where $repo = '' or repository = $repo order by started_at desc, id desc limit $count".query_as<JobRow>()?]
+}
+
+/// The jobs of `count` runs after the first `skip`, with the run that started a job last first. A run is what
+/// `core.run_key` says it is. With `only_failed`, passed and cancelled jobs are left out.
+pub fn run_jobs(skip: u64, count: u64, only_failed: bool = false) -> Vec<core.Job> needs { sql.Db } fails { sql.Error } {
+    [job_of(r) for r in sql"with kept as (select *, case when instr(url, '/job/') > 0 then substr(url, 1, instr(url, '/job/') - 1) else cast(id as text) end as run from jobs where not $only_failed or outcome = 'failed'), page as (select run, max(started_at) as last, max(id) as newest from kept group by run order by last desc, newest desc limit $count offset $skip) select kept.* from kept join page using (run) order by page.last desc, page.newest desc, kept.started_at, kept.id".query_as<JobRow>()?]
+}
+
+/// How many runs `run_jobs` can give.
+pub fn run_count(only_failed: bool = false) -> u64 needs { sql.Db } fails { sql.Error } {
+    sql"select count(distinct case when instr(url, '/job/') > 0 then substr(url, 1, instr(url, '/job/') - 1) else cast(id as text) end) from jobs where not $only_failed or outcome = 'failed'".scalar<u64>()?
+}
+
+/// The finished jobs of one run.
+pub fn jobs_of_run(key: str) -> Vec<core.Job> needs { sql.Db } fails { sql.Error } {
+    [job_of(r) for r in sql"select * from jobs where case when instr(url, '/job/') > 0 then substr(url, 1, instr(url, '/job/') - 1) else cast(id as text) end = $key order by started_at, id".query_as<JobRow>()?]
+}
+
+/// What a job's machine used over time, if the job is new enough to have kept it.
+pub fn samples(id: u64) -> Vec<core.Load> needs { sql.Db } fails { sql.Error } {
+    [core.Load { at: l.at, cpu: l.cpu, memory_mb: l.memory_mb } for l in sql"select at, cpu, memory_mb from samples where job = $id order by at".query_as<SampleRow>()?]
 }
 
 /// One job with its steps and samples.
@@ -45,7 +66,7 @@ pub fn job(id: u64) -> Option<core.Job> needs { sql.Db } fails { sql.Error } {
     let .Some(r) = sql"select * from jobs where id = $id".query_opt<JobRow>()? else { return .None }
     let j = job_of(r)
     j.steps = [core.Step { name: s.name.clone(), outcome: outcome(s.outcome), since: s.started_at, took: s.took } for s in sql"select name, outcome, started_at, took from steps where job = $id order by place".query_as<StepRow>()?]
-    j.load = [core.Load { at: l.at, cpu: l.cpu, memory_mb: l.memory_mb } for l in sql"select at, cpu, memory_mb from samples where job = $id order by at".query_as<SampleRow>()?]
+    j.load = samples(id)?
     .Some(j)
 }
 

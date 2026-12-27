@@ -3,7 +3,7 @@ namespace store
 
 fn sample(id: u64, at: i64) -> core.Job {
     core.Job {
-        id, repo: "o'brien/shop", name: "test'); drop table jobs; --", workflow: "CI", branch: "main", url: "https://github.com", outcome: .Failed, since: at, took: 90, waited: 4, memory_gb: 4
+        id, repo: "o'brien/shop", name: "test'); drop table jobs; --", workflow: "CI", branch: "main", url: "https://github.com", outcome: .Failed, since: at, took: 90, waited: 4, memory_gb: 4, cpus: 2
         steps: [core.Step { name: "Set up job", outcome: .Passed, since: at, took: 2 }, core.Step { name: "Run", outcome: .Failed, since: at + 2, took: 88 }]
         load: [core.Load { at, cpu: 10, memory_mb: 700 }, core.Load { at: at + 4, cpu: 90, memory_mb: 2100 }]
     }
@@ -42,15 +42,32 @@ test "old jobs keep their steps but not their samples" {
     }
 }
 
-test "a repository's jobs and the failed ones are found behind any number of newer ones" {
+test "a repository's jobs are found behind any number of newer ones" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         migrate()?
         keep_job(sample(1, 100))?
         keep_job(core.Job { repo: "a/quiet", outcome: .Passed, ..sample(2, 200) })?
         for i in 3..40u64 { keep_job(core.Job { repo: "a/busy", outcome: .Passed, ..sample(i, i.to_i64() * 100) })? }
         assert [j.id for j in recent_jobs(5, "a/quiet")?] == [2]
-        assert [j.id for j in recent_jobs(5, "", true)?] == [1]
-        assert recent_jobs(5, "a/quiet", true)?.is_empty() && recent_jobs(50)?.len() == 39
+        assert recent_jobs(50)?.len() == 39
+    }
+}
+
+test "pages hold whole runs, with the run that started a job last first" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        migrate()?
+        let at = "https://github.com/a/a/actions/runs"
+        for (id, run, outcome, since) in [(1u64, 7u64, core.Outcome.Failed, 100i64), (2, 8, .Passed, 200), (3, 7, .Passed, 300), (4, 9, .Passed, 250)] {
+            keep_job(core.Job { url: "$at/$run/job/$id", outcome, ..sample(id, since) })?
+        }
+        keep_job(sample(5, 50))?
+        assert run_count()? == 4 && run_count(true)? == 2
+        assert [j.id for j in run_jobs(0, 2)?] == [1, 3, 4]
+        assert [j.id for j in run_jobs(2, 2)?] == [2, 5]
+        assert [j.id for j in run_jobs(0, 9, true)?] == [1, 5]
+        for j in run_jobs(0, 9)? { assert jobs_of_run(core.run_key(j))?.any({ o => o.id == j.id }) }
+        assert [j.id for j in jobs_of_run("$at/7")?] == [1, 3]
+        assert samples(1)?.len() == 2
     }
 }
 

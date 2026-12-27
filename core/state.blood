@@ -32,8 +32,9 @@ pub struct Job {
     pub waited: i64 = 0
     pub steps: Vec<Step> = []
     pub load: Vec<Load> = []
-    /// The memory its runner had, or 0 before it had one.
+    /// The memory and virtual processors its runner had, or 0 before it had one.
     pub memory_gb: u64 = 0
+    pub cpus: u64 = 0
 }
 
 @derive(std.Json, Eq, Copy)

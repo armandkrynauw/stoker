@@ -28,6 +28,10 @@ pub enum Msg {
     Terminal(str),
     Visit(str),
     OnlyFailed(bool),
+    /// Which page of the list of jobs, from 0.
+    Sheet(u64),
+    /// Opens or closes a run in the list of jobs.
+    Fold { run: str, open: bool },
     Search(str),
     Add(str),
     Remove(str),
@@ -62,8 +66,15 @@ pub enum Msg {
 @derive(Eq)
 pub enum Task { Save, Order(core.Order), Visit(str), EditScript(str), Terminal(str), Copy(str), PasteToken, ForgetToken }
 
-/// Finished jobs that were asked for because `recent` may not reach back to them.
-pub struct Found { repo: str, only_failed: bool, jobs: Vec<core.Job> }
+/// A repository's finished jobs, asked for because `recent` may not reach back to them.
+pub struct Found { repo: str, jobs: Vec<core.Job> }
+
+/// How many runs a page of the list of jobs holds.
+pub const RUNS_SHOWN: u64 = 15
+
+/// What was read for a page of the list of jobs: the finished jobs of its runs and how many runs there are in all.
+/// The first page also has the finished jobs of `live`, the runs that still go on.
+pub struct Sheet { no: u64, only_failed: bool, live: Vec<str>, total: u64, jobs: Vec<core.Job> }
 
 /// What the jobs of the chosen days add up to.
 pub struct Sums { all: Option<core.Usual>, saved: i64, days: Vec<core.Day>, kinds: Vec<core.Usual> }
@@ -78,6 +89,10 @@ pub struct Model {
     /// A choice that needs a second click, by its message key.
     sure: str = ""
     only_failed: bool = false
+    sheet: u64 = 0
+    listing: Option<Sheet> = .None
+    /// The runs that were opened or closed by hand, and whether each is open.
+    folds: Vec<(str, bool)> = []
     search: str = ""
     days: u64 = 30
     /// The newest finished jobs, those of the open page, and the one that is open with its steps and samples.
@@ -148,26 +163,56 @@ pub fn Model.jobs(m: Model) -> Vec<core.Job> {
     all
 }
 
-/// The repository whose jobs the open page lists, or empty for all, and whether it lists only failed ones.
-pub fn Model.wanted(m: Model) -> (str, bool) {
-    match m.page { .Repo(name) => (name.clone(), false), .Setup(name) => (name.clone(), false), .Jobs => ("", m.only_failed), _ => ("", false) }
+/// The repository whose jobs the open page lists, or empty.
+pub fn Model.wanted(m: Model) -> str {
+    match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
 }
 
-/// The finished jobs of the open page, or none until they are read.
+/// The finished jobs of the open page's repository, or none until they are read.
 pub fn Model.finished(m: Model) -> Option<Vec<core.Job>> {
-    let (repo, only_failed) = m.wanted()
-    if repo.is_empty() && !only_failed { return .Some(m.recent.clone()) }
-    if m.found is .Some(f) { if f.repo == repo && f.only_failed == only_failed { return .Some(f.jobs.clone()) } }
+    let repo = m.wanted()
+    if repo.is_empty() { return .Some(m.recent.clone()) }
+    if m.found is .Some(f) { if f.repo == repo { return .Some(f.jobs.clone()) } }
     .None
 }
 
 /// The jobs of the open page with the unfinished ones first, or none until they are read.
 pub fn Model.listed(m: Model) -> Option<Vec<core.Job>> {
     let .Some(finished) = m.finished() else { return .None }
-    let (repo, only_failed) = m.wanted()
-    let all = [j.clone() for j in m.unfinished() if !only_failed && (repo.is_empty() || j.repo == repo)]
+    let repo = m.wanted()
+    let all = [j.clone() for j in m.unfinished() if repo.is_empty() || j.repo == repo]
     for j in finished { all.push(j.clone()) }
     .Some(all)
+}
+
+/// The runs that the first page of the list of jobs starts with, because they still go on.
+pub fn Model.live_runs(m: Model) -> Vec<str> {
+    if m.only_failed { return [] }
+    [r.key.clone() for r in core.runs(m.unfinished())]
+}
+
+/// The runs on the open page of the list of jobs, or none until they are read.
+pub fn Model.table(m: Model) -> Option<Vec<core.Run>> {
+    let .Some(s) = m.listing else { return .None }
+    if s.no != m.sheet || s.only_failed != m.only_failed { return .None }
+    let live = m.live_runs()
+    let all = if m.sheet == 0 && !m.only_failed { m.unfinished() } else { [] }
+    for j in s.jobs { if m.sheet == 0 || !live.contains(core.run_key(j)) { all.push(j.clone()) } }
+    let runs = core.runs(all)
+    for r in mut runs { r.jobs.sort_by { (a: core.Job, b: core.Job) -> Ordering => a.name.cmp(b.name) } }
+    .Some(runs)
+}
+
+/// How many pages the list of jobs has.
+pub fn Model.sheets(m: Model) -> u64 {
+    let total = if m.listing is .Some(s) { s.total } else { 0 }
+    std.num.max(1, (total + RUNS_SHOWN - 1) / RUNS_SHOWN)
+}
+
+/// A run that needs a look is open, until someone says otherwise.
+pub fn Model.open(m: Model, r: core.Run) -> bool {
+    for (key, open) in m.folds { if key == r.key { return open } }
+    r.outcome() != .Passed && r.outcome() != .Cancelled
 }
 
 pub fn sums(m: Model) -> Sums {
@@ -180,6 +225,7 @@ pub fn Model.job(m: Model, id: u64) -> Option<core.Job> {
     if m.opened is .Some(j) { if j.id == id { return .Some(j.clone()) } }
     for j in m.jobs() { if j.id == id { return .Some(j.clone()) } }
     if m.found is .Some(f) { for j in f.jobs { if j.id == id { return .Some(j.clone()) } } }
+    if m.listing is .Some(s) { for j in s.jobs { if j.id == id { return .Some(j.clone()) } } }
     .None
 }
 
@@ -223,7 +269,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Terminal(name) => m.todo.push(.Terminal(move name))
         .Visit(url) => m.todo.push(.Visit(move url))
-        .OnlyFailed(yes) => m.only_failed = yes
+        .OnlyFailed(yes) => { m.only_failed = yes; m.sheet = 0 }
+        .Sheet(no) => m.sheet = no
+        .Fold { run, open } => { m.folds.retain { f => f.0 != run }; m.folds.push((move run, open)) }
         .Search(words) => m.search = move words
         .Add(repo) => {
             if !m.cfg.has(repo) { m.cfg.repos.push(core.Repo { name: repo.clone() }); m.todo.push(.Save) }

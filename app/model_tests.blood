@@ -70,13 +70,33 @@ test "a repository's page waits for its own jobs instead of saying that it has n
     let m = Model { recent: [core.Job { id: 2, repo: "a/busy", name: "test", outcome: .Passed }] }
     click(mut m, .Go(.Repo("a/quiet")))
     assert m.listed() is .None
-    m.found = .Some(Found { repo: "a/quiet", only_failed: false, jobs: [old.clone()] })
+    m.found = .Some(Found { repo: "a/quiet", jobs: [old.clone()] })
     assert m.listed() == .Some([old.clone()])
     click(mut m, .Go(.Job(1)))
     assert m.job(1) == .Some(old)
+}
+
+test "the list of jobs keeps a live run together on its first page, and opens what needs a look" {
+    let at = "https://github.com/a/b/actions/runs"
+    let done = core.Job { id: 1, repo: "a/b", name: "check", url: "$at/7/job/1", outcome: .Passed }
+    let old = core.Job { id: 3, repo: "a/b", name: "check", url: "$at/6/job/3", outcome: .Passed }
+    let live = core.Job { id: 2, repo: "a/b", name: "test", url: "$at/7/job/2", outcome: .Waiting }
+    let m = Model { st: core.State { waiting: [live.clone()] } }
     click(mut m, .Go(.Jobs))
+    assert m.table() is .None
+    m.listing = .Some(Sheet { no: 0, only_failed: false, live: m.live_runs(), total: 31, jobs: [done.clone(), old.clone()] })
+    let runs = m.table() ?? []
+    assert [r.jobs.len() for r in runs] == [2, 1] && m.sheets() == 3
+    assert m.open(runs[0]) && !m.open(runs[1])
+    click(mut m, .Fold { run: runs[0].key.clone(), open: false })
+    click(mut m, .Fold { run: runs[1].key.clone(), open: true })
+    assert !m.open(runs[0]) && m.open(runs[1])
+    click(mut m, .Sheet(1))
+    assert m.table() is .None
+    m.listing = .Some(Sheet { no: 1, only_failed: false, live: m.live_runs(), total: 31, jobs: [done.clone(), old.clone()] })
+    assert [r.jobs.len() for r in m.table() ?? []] == [1]
     click(mut m, .OnlyFailed(true))
-    assert m.listed() is .None
+    assert m.sheet == 0 && m.table() is .None
 }
 
 test "a refused address is never shown, only the repository it belongs to" {

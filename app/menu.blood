@@ -80,7 +80,7 @@ fn panel_usage(m: Model, p: Pal, mut v: ui.View<Msg>) {
     let past = if now is .Some(_) { u.over_time(m.now, USAGE_PARTS) } else { [] }
     let w = (PANEL_W - EDGE * 2.0 - 8.0) / 2.0
     v.row("usage", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${l.cpu}%" } else { "" }, w, [l.cpu for l in past], 100, METER_H, p.fire, p)
+        meter(mut v, "cpu", "CPU", if now is .Some(l) { "${core.cores(l.cpu, u.cpus)} of ${u.cpus}" } else { "" }, w, [l.cpu for l in past], 100, METER_H, p.fire, p)
         meter(mut v, "memory", "Memory", if now is .Some(l) { core.size(l.memory_mb) } else { "" }, w, [l.memory_mb for l in past], u.memory_mb, METER_H, p.accent, p)
     }
 }
