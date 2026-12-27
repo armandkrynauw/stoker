@@ -30,7 +30,7 @@ The window, the menu bar and the helper only share files in `~/Library/Applicati
 
 ## The menu bar
 
-`native/menu.m` puts the icon there and `native/panel.m` draws the panel under it. `menu.blood` decides what both say and what a click does. Blood's own `ui` package draws with the GPU, for which macOS gives a program over 100 MB for as long as it draws every second, so the panel is painted without it. The menu bar runs as a process of its own, so that the window can be closed and its memory freed. It ships as an app inside the app, `Contents/Helpers/Stoker.app`. If it were the same app, macOS would take Stoker for open and never show the window.
+`native/menu.m` puts the icon there and `native/panel.m` draws the panel under it. `menu.blood` decides what both say and what a click does. Blood's own `ui` package draws with the GPU, for which macOS gives a program over 100 MB for as long as it draws every second, so the panel is painted without it. Its graphs are painted once a second too, and macOS slides the pictures. The menu bar runs as a process of its own, so that the window can be closed and its memory freed. It ships as an app inside the app, `Contents/Helpers/Stoker.app`. If it were the same app, macOS would take Stoker for open and never show the window.
 
 The helper starts it, and starts it again if it stops. It ends by itself when the setting is turned off, a new version takes its place, or Stoker is uninstalled.
 
