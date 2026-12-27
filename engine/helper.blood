@@ -342,7 +342,7 @@ fn start(repos: Vec<core.Repo>, mut s: core.State, mut m: Memory, t: str) needs 
         s.runners.push(core.Runner { name: name.clone(), repo: repo.name.clone(), slot, since: now(), cpus: repo.cpus, memory_gb: repo.memory_gb })
         names.push(name.clone())
         try {
-            let version = launch_machine(name, disks_dir(repo.name), slot, repo.cpus, repo.memory_gb, false, repo.name)?
+            let version = launch_machine(name, disks_dir(repo.name), repo.cpus, repo.memory_gb, false, repo.name)?
             for r in mut s.runners { if r.name == name { r.kept = version } }
         } catch { Trouble { said } => why = said.clone() }
     }
@@ -363,7 +363,7 @@ fn start(repos: Vec<core.Repo>, mut s: core.State, mut m: Memory, t: str) needs 
         let up = try {
             if passes[i].is_empty() { fail trouble(why) }
             await_machine(name)?
-            let _ = inside(name, LIGHT, ["${now()}"], passes[i], 60)?
+            let _ = inside(name, LIGHT, ["${std.sys.Clock.wall().ns / 1_000_000}"], passes[i], 60)?
             true
         } catch { Trouble { said } => { why = said.clone(); false } }
         for r in mut s.runners {

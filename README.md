@@ -46,7 +46,7 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Git LFS, the GitHub CL
 - **Sleep.** The Mac stays awake during jobs, unless you close the lid.
 - **Terminal.** Open a running job and choose **Open terminal** to look around its machine. It closes when the job ends.
 - **Token.** It stays in your Keychain.
-- **Network.** Jobs reach the internet over IPv4, but not your Mac or local network. A job with `sudo` can undo that, so only run code you trust.
+- **Network.** Jobs can open TCP connections to the internet over IPv4 and look up names. They cannot reach your Mac or local network, not even with `sudo`. Ping and other UDP traffic do not work, and a job can have 128 connections to the internet at once.
 
 ## Uninstall
 

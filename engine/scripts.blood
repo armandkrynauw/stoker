@@ -65,9 +65,10 @@ runcmd:
   - systemctl enable --now stoker.socket
 "#
 
-/// Installs what every runner has. Arguments: the time, the runner's version and the SHA-256 of its archive.
+/// Installs what every runner has. Arguments: the time, the runner's version and the SHA-256 of its archive. Standard input: `WAY_OUT`.
 const PROVISION: str = r#"
 set -euo pipefail
+cat > /opt/stoker/way-out.c
 date -s "@$1" > /dev/null
 export DEBIAN_FRONTEND=noninteractive
 cloud-init status --wait > /dev/null || true
@@ -89,7 +90,7 @@ apt-get install -y docker.io docker-compose-v2 docker-buildx git git-lfs gh curl
 printf '[global]\nbreak-system-packages = true\n' > /etc/pip.conf
 printf 'fs.inotify.max_user_watches = 655360\nfs.inotify.max_user_instances = 1280\n' > /etc/sysctl.d/90-stoker.conf
 # Docker starts when something first uses it. The rest are for hardware and logins that no machine here has.
-systemctl disable --now docker.service containerd.service multipathd.service multipathd.socket ModemManager.service udisks2.service snapd.apparmor.service apport.service e2scrub_reap.service ubuntu-fan.service lvm2-monitor.service rsyslog.service keyboard-setup.service 2> /dev/null || true
+systemctl disable --now docker.service containerd.service multipathd.service multipathd.socket ModemManager.service udisks2.service snapd.apparmor.service apport.service e2scrub_reap.service ubuntu-fan.service lvm2-monitor.service systemd-timesyncd.service rsyslog.service keyboard-setup.service 2> /dev/null || true
 systemctl mask getty@tty1.service serial-getty@hvc0.service
 # A job that needs more than its machine's memory gets slower instead of being killed.
 fallocate -l 4G /swap && chmod 600 /swap && mkswap /swap > /dev/null
@@ -126,40 +127,41 @@ KillMode=mixed
 KillSignal=SIGINT
 TimeoutStopSec=60
 S
-cat > /opt/stoker/fence <<'S'
-table inet stoker {
-  chain leave {
-    oifname != "en*" accept
-    meta l4proto { tcp, udp } th dport 53 accept
-    udp dport 67 accept
-    ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
-    meta l4proto ipv6-icmp accept
-    ip6 daddr { fc00::/7, fe80::/10 } reject
+gcc -O2 -Wall -o /opt/stoker/way-out /opt/stoker/way-out.c
+cat > /etc/systemd/system/stoker-way-out.service <<'S'
+[Service]
+ExecStart=/opt/stoker/way-out
+Restart=always
+S
+cat > /opt/stoker/ways <<'S'
+table ip stoker {
+  chain out {
+    ip daddr { 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.2.2, 192.168.0.0/16 } accept
+    meta l4proto tcp dnat to 192.0.2.2:1025
+    udp dport 53 dnat to 192.0.2.2:1025
   }
-  chain output { type filter hook output priority 0; jump leave; }
-  chain forward { type filter hook forward priority -1; jump leave; }
+  chain from_host { type nat hook output priority -101; jump out; }
+  chain from_containers { type nat hook prerouting priority -101; jump out; }
+  chain rest {
+    oifname "stoker0" ip daddr != 192.0.2.2 reject
+  }
+  chain rest_of_host { type filter hook output priority 0; jump rest; }
+  chain rest_of_containers { type filter hook forward priority -1; jump rest; }
 }
 S
-nft -c -f /opt/stoker/fence
+nft -c -f /opt/stoker/ways
 systemctl daemon-reload
 "#
 
-/// Makes the disk fit to be copied: no first start again, no identity, and no leftovers.
+/// Makes the disk fit to be copied: no first start again, no identity, no network card, and no leftovers.
 const TIDY: str = r#"
 set -e
 touch /etc/cloud/cloud-init.disabled
 rm -f /etc/netplan/*.yaml
-cat > /etc/netplan/50-stoker.yaml <<'S'
-network:
-  version: 2
-  ethernets:
-    all:
-      match: { name: "en*" }
-      dhcp4: true
-      dhcp-identifier: mac
-      optional: true
-S
-chmod 600 /etc/netplan/50-stoker.yaml
+# Docker would wait for a network card.
+systemctl disable systemd-networkd.service systemd-networkd.socket systemd-networkd-wait-online.service
+mkdir -p /etc/systemd/resolved.conf.d
+printf '[Resolve]\nDNS=192.0.2.1\n' > /etc/systemd/resolved.conf.d/stoker.conf
 apt-get clean
 rm -rf /tmp/*
 : > /etc/machine-id
@@ -169,13 +171,16 @@ systemctl poweroff --no-block
 "#
 
 /// Starts the runner for one job. The registration arrives on standard input, so no process list shows it.
-/// Argument: the time, because a new machine's clock is wrong until it has reached a time server.
+/// Argument: the time in milliseconds, because a new machine's clock is wrong and no time server can be reached.
 const LIGHT: str = r#"
 set -e
-date -s "@$1" > /dev/null
-nft -f /opt/stoker/fence
-# An IPv6 address arrives seconds after the start, and a browser drops its requests when an address changes.
-for i in /proc/sys/net/ipv6/conf/en*/disable_ipv6; do echo 1 > "$i"; done
+date -s "@${1%???}.${1: -3}" > /dev/null
+ip link add stoker0 type dummy
+ip addr add 192.0.2.2/24 dev stoker0
+ip link set stoker0 up
+ip route add default via 192.0.2.1
+nft -f /opt/stoker/ways
+systemctl start stoker-way-out
 # Programs for x86-64 then run too, also in containers. The Mac only offers this when Rosetta is installed.
 mkdir -p /run/rosetta
 if mount -t virtiofs rosetta /run/rosetta 2> /dev/null; then
@@ -203,7 +208,6 @@ chown runner $work
 umask 077
 cat > /run/stoker/jit
 chown runner /run/stoker/jit
-for i in $(seq 100); do ip -4 route show default | grep -q . && break; sleep 0.1; done
 systemctl start stoker-runner
 "#
 

@@ -4,28 +4,134 @@
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/file.h>
+#include <sys/resource.h>
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <pthread.h>
+#include <resolv.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <unistd.h>
 
+static bool send_all(int to, const void *bytes, size_t length) {
+    for (size_t at = 0; at < length;) {
+        ssize_t sent = write(to, (const char *)bytes + at, length - at);
+        if (sent <= 0) return false;
+        at += sent;
+    }
+    return true;
+}
+
 static void pump(int from, int to) {
     char buffer[65536];
     ssize_t n;
-    while ((n = read(from, buffer, sizeof buffer)) > 0)
-        for (ssize_t at = 0; at < n;) {
-            ssize_t sent = write(to, buffer + at, n - at);
-            if (sent <= 0) return;
-            at += sent;
-        }
+    while ((n = read(from, buffer, sizeof buffer)) > 0 && send_all(to, buffer, n)) {}
+    shutdown(from, SHUT_RD);
+    shutdown(to, SHUT_WR);
+}
+
+static void *run_block(void *work) {
+    @autoreleasepool { ((void (^)(void))CFBridgingRelease(work))(); }
+    return NULL;
+}
+
+/// Runs `work` on a thread of its own, because a shared queue has too few for connections that last.
+static bool apart(pthread_t *thread, void (^work)(void)) {
+    pthread_attr_t loose;
+    pthread_attr_init(&loose);
+    if (!thread) pthread_attr_setdetachstate(&loose, PTHREAD_CREATE_DETACHED);
+    pthread_t ignored;
+    void *kept = (void *)CFBridgingRetain(work);
+    bool ran = pthread_create(thread ?: &ignored, &loose, run_block, kept) == 0;
+    if (!ran) CFRelease(kept);
+    pthread_attr_destroy(&loose);
+    return ran;
 }
 
 static void join(int near, int far) {
-    dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
-    dispatch_group_t both = dispatch_group_create();
-    dispatch_group_async(both, q, ^{ pump(near, far); });
-    dispatch_group_async(both, q, ^{ pump(far, near); shutdown(near, SHUT_RDWR); shutdown(far, SHUT_RDWR); });
-    dispatch_group_notify(both, q, ^{ close(near); close(far); });
+    pthread_t back;
+    if (apart(&back, ^{ pump(far, near); })) {
+        pump(near, far);
+        pthread_join(back, NULL);
+    }
+    close(near);
+    close(far);
 }
+
+/// Whether a job may reach `to`: the internet, but neither this Mac nor anything on a network it is part of.
+static bool outside(struct in_addr to) {
+    static const struct { const char *net; int bits; } closed[] = {
+        {"0.0.0.0", 8}, {"10.0.0.0", 8}, {"100.64.0.0", 10}, {"127.0.0.0", 8}, {"169.254.0.0", 16}, {"172.16.0.0", 12},
+        {"192.0.0.0", 24}, {"192.0.2.0", 24}, {"192.168.0.0", 16}, {"224.0.0.0", 3}};
+    for (size_t i = 0; i < sizeof closed / sizeof *closed; i++)
+        if (((ntohl(to.s_addr) ^ ntohl(inet_addr(closed[i].net))) >> (32 - closed[i].bits)) == 0) return false;
+    struct ifaddrs *all;
+    if (getifaddrs(&all) != 0) return false;
+    bool clear = true;
+    for (struct ifaddrs *i = all; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+        in_addr_t own = ((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr, mask = INADDR_NONE;
+        if (i->ifa_netmask && !(i->ifa_flags & IFF_POINTOPOINT)) mask = ((struct sockaddr_in *)i->ifa_netmask)->sin_addr.s_addr;
+        if (((own ^ to.s_addr) & mask) == 0) clear = false;
+    }
+    freeifaddrs(all);
+    return clear;
+}
+
+static bool take(int from, void *bytes, size_t length) { return recv(from, bytes, length, MSG_WAITALL) == (ssize_t)length; }
+
+/// Answers questions about names, each after its length, as DNS does over TCP. This Mac's own DNS servers are asked.
+static void answer_names(int near) {
+    struct __res_state servers = {0};
+    uint16_t length;
+    unsigned char question[65536], answer[65536];
+    if (res_ninit(&servers) == 0) {
+        while (take(near, &length, 2) && take(near, question, ntohs(length))) {
+            int n = res_nsend(&servers, question, ntohs(length), answer, sizeof answer);
+            if (n <= 0) break;
+            length = htons(n);
+            if (!send_all(near, &length, 2) || !send_all(near, answer, n)) break;
+        }
+        res_ndestroy(&servers);
+    }
+}
+
+/// Connects the machine to the address and port that it sends first. One byte back says that it worked.
+static void serve(int near) {
+    struct { struct in_addr to; in_port_t port; } __attribute__((packed)) want;
+    if (!take(near, &want, sizeof want)) { close(near); return; }
+    if (want.to.s_addr == inet_addr("192.0.2.1") && want.port == htons(53)) {
+        if (send_all(near, "", 1)) answer_names(near);
+        close(near);
+        return;
+    }
+    struct sockaddr_in to = {.sin_len = sizeof to, .sin_family = AF_INET, .sin_port = want.port, .sin_addr = want.to};
+    int far = outside(want.to) ? socket(AF_INET, SOCK_STREAM, 0) : -1, on = 1;
+    if (far < 0 || connect(far, (struct sockaddr *)&to, sizeof to) != 0 || !send_all(near, "", 1)) {
+        if (far >= 0) close(far);
+        close(near);
+        return;
+    }
+    setsockopt(far, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+    setsockopt(far, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+    join(near, far);
+}
+
+@interface Network : NSObject <VZVirtioSocketListenerDelegate>
+@end
+@implementation Network
+- (BOOL)listener:(VZVirtioSocketListener *)listener shouldAcceptNewConnection:(VZVirtioSocketConnection *)connection
+    fromSocketDevice:(VZVirtioSocketDevice *)device {
+    int near = dup(connection.fileDescriptor);
+    if (near < 0) return NO;
+    if (apart(NULL, ^{ serve(near); })) return YES;
+    close(near);
+    return NO;
+}
+@end
 
 @interface Watch : NSObject <VZVirtualMachineDelegate>
 @end
@@ -60,9 +166,10 @@ static bool hold(void) {
     return true;
 }
 
-/// Runs the machine in `folder` until it shuts down. `keep` makes its disk survive a crash of the Mac.
+/// Runs the machine in `folder` until it shuts down. The `first` start prepares a disk for others: it survives a crash of the Mac,
+/// and has a network card. A job's machine has none, so it reaches only what `serve` allows.
 int stoker_machine(const char *folder, size_t folder_length, const char *boot, size_t boot_length, const char *mac, size_t mac_length,
-                   unsigned int cpus, unsigned int memory_gb, int keep) {
+                   unsigned int cpus, unsigned int memory_gb, int first) {
     signal(SIGPIPE, SIG_IGN);
     if (chdir(text(folder, folder_length).fileSystemRepresentation) != 0) { perror("chdir"); return 1; }
     if (!hold()) { fprintf(stderr, "This machine already runs.\n"); return 1; }
@@ -79,7 +186,7 @@ int stoker_machine(const char *folder, size_t folder_length, const char *boot, s
 
     VZDiskImageStorageDeviceAttachment *disk = [[VZDiskImageStorageDeviceAttachment alloc]
         initWithURL:[here URLByAppendingPathComponent:@"disk"] readOnly:NO cachingMode:VZDiskImageCachingModeCached
-        synchronizationMode:keep ? VZDiskImageSynchronizationModeFsync : VZDiskImageSynchronizationModeNone error:&error];
+        synchronizationMode:first ? VZDiskImageSynchronizationModeFsync : VZDiskImageSynchronizationModeNone error:&error];
     if (!disk) return refuse(error);
     NSMutableArray *disks = [NSMutableArray arrayWithObject:[[VZVirtioBlockDeviceConfiguration alloc] initWithAttachment:disk]];
     NSURL *seed = [here URLByAppendingPathComponent:@"seed.iso"];
@@ -97,10 +204,12 @@ int stoker_machine(const char *folder, size_t folder_length, const char *boot, s
     }
     c.storageDevices = disks;
 
-    VZVirtioNetworkDeviceConfiguration *net = [[VZVirtioNetworkDeviceConfiguration alloc] init];
-    net.attachment = [[VZNATNetworkDeviceAttachment alloc] init];
-    net.MACAddress = [[VZMACAddress alloc] initWithString:text(mac, mac_length)];
-    c.networkDevices = @[net];
+    if (first) {
+        VZVirtioNetworkDeviceConfiguration *net = [[VZVirtioNetworkDeviceConfiguration alloc] init];
+        net.attachment = [[VZNATNetworkDeviceAttachment alloc] init];
+        net.MACAddress = [[VZMACAddress alloc] initWithString:text(mac, mac_length)];
+        c.networkDevices = @[net];
+    }
     c.entropyDevices = @[[[VZVirtioEntropyDeviceConfiguration alloc] init]];
     c.socketDevices = @[[[VZVirtioSocketDeviceConfiguration alloc] init]];
     if (VZLinuxRosettaDirectoryShare.availability == VZLinuxRosettaAvailabilityInstalled) {
@@ -124,8 +233,15 @@ int stoker_machine(const char *folder, size_t folder_length, const char *boot, s
     dispatch_queue_t queue = dispatch_queue_create("machine", DISPATCH_QUEUE_SERIAL);
     VZVirtualMachine *machine = [[VZVirtualMachine alloc] initWithConfiguration:c queue:queue];
     Watch *watch = [Watch new];
+    static Network *network; // The listener does not hold on to it.
+    network = [Network new];
+    VZVirtioSocketListener *way_out = [VZVirtioSocketListener new];
+    way_out.delegate = network;
+    struct rlimit files = {OPEN_MAX, OPEN_MAX};
+    setrlimit(RLIMIT_NOFILE, &files);
     dispatch_sync(queue, ^{
         machine.delegate = watch;
+        [(VZVirtioSocketDevice *)machine.socketDevices.firstObject setSocketListener:way_out forPort:1025];
         [machine startWithCompletionHandler:^(NSError *failed) { if (failed) exit(refuse(failed)); }];
     });
 
@@ -136,7 +252,8 @@ int stoker_machine(const char *folder, size_t folder_length, const char *boot, s
             VZVirtioSocketDevice *line = (VZVirtioSocketDevice *)machine.socketDevices.firstObject;
             [line connectToPort:1024 completionHandler:^(VZVirtioSocketConnection *found, NSError *missing) {
                 if (missing) { close(near); return; }
-                join(near, dup(found.fileDescriptor));
+                int far = dup(found.fileDescriptor);
+                if (far < 0 || !apart(NULL, ^{ join(near, far); })) { close(near); close(far); }
             }];
         });
     }
