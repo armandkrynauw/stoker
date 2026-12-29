@@ -24,23 +24,18 @@ fn written_in(app: str, key: str) -> str needs { std.sys.Process } { (run("/usr/
 fn look_for_update(had: core.Update) -> core.Update needs { World } {
     let app = app_folder()
     try {
-        let r = try { newest_release(api(), written_in(app, "StokerReleases"))? } catch { Trouble { .. } => fail trouble("Could not look for a newer version. Stoker tries again in an hour.") }
+        let r = try { github.newest_release(github.api(), written_in(app, "StokerReleases"))? } catch { Trouble { .. } => fail trouble("Could not look for a newer version. Stoker tries again in an hour.") }
         let version = r.tag_name.replace("v", "")
         if !core.is_newer(version, version_of(app)) { return core.Update { at: now() } }
         if had.offer == .Ready && had.version == version { return core.Update { at: now(), ..had.clone() } }
         fetch_update(r, app, version)?
-        core.Update { offer: .Ready, version, url: owned(r.html_url), at: now() }
+        core.Update { offer: .Ready, version, url: github.owned(r.html_url), at: now() }
     } catch { Trouble { said } => core.Update { offer: .Failed, why: said.clone(), at: now() } }
-}
-
-/// The newest release of a public repository. It needs no token.
-fn newest_release(from: str, repo: str) -> GhRelease needs { World } fails { Trouble } {
-    understand<GhRelease>(run("/usr/bin/curl", ["-fsSL", "-m", "15", "$from/repos/$repo/releases/latest"])?)?
 }
 
 fn staged() -> str needs { std.sys.Env } { "${home()}/update/Stoker.app" }
 
-fn fetch_update(r: GhRelease, app: str, version: str) needs { World } fails { Trouble } {
+fn fetch_update(r: github.GhRelease, app: str, version: str) needs { World } fails { Trouble } {
     let dir = "${home()}/update"
     std.sys.Fs.remove_tree(dir) ?? ()
     std.sys.Fs.make_dir_all(dir) ?? ()

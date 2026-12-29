@@ -41,6 +41,10 @@ pub struct Job {
     pub cpus: u64 = 0
 }
 
+/// The kinds of place that a job runs in.
+@derive(std.Json, Eq, Copy)
+pub enum Place { Linux }
+
 @derive(std.Json, Eq, Copy)
 pub enum Phase { Starting, Ready, Busy, Cancelling, Stopping }
 
@@ -48,8 +52,9 @@ pub enum Phase { Starting, Ready, Busy, Cancelling, Stopping }
 pub struct Runner {
     pub name: str
     pub repo: str
+    pub place: Place = .Linux
     pub phase: Phase = .Starting
-    /// The id GitHub gave it, or 0 before it is registered.
+    /// The id its service gave it, or 0 before it is registered.
     pub github: u64 = 0
     /// Its place in the window and on the network, reused after it is gone.
     pub slot: u64 = 0

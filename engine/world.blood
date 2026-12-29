@@ -109,22 +109,23 @@ fn mark(text: str) -> u64 {
 // The token
 
 const SERVICE: str = "Stoker"
-const ACCOUNT: str = "github"
+/// The Keychain's name for a connection's token. The first one keeps the name it has always had.
+fn account_of(connection: u64) -> str { if connection == core.GITHUB { "github" } else { "connection-$connection" } }
 
-pub fn token() -> str needs { ui.desktop.CredentialHost, std.sys.Env } {
+pub fn token(connection: u64) -> str needs { ui.desktop.CredentialHost, std.sys.Env } {
     if std.sys.Env.var("STOKER_TOKEN") is .Some(t) { return t.clone() }
-    try { std.text.from_utf8(ui.desktop.CredentialHost.get(SERVICE, ACCOUNT)?)? } catch {
+    try { std.text.from_utf8(ui.desktop.CredentialHost.get(SERVICE, account_of(connection))?)? } catch {
         ui.desktop.CredentialError.NotFound => ""
         _ => ""
     }
 }
 
-pub fn keep_token(t: str) -> bool needs { ui.desktop.CredentialHost } {
-    try { ui.desktop.CredentialHost.set(SERVICE, ACCOUNT, t)?; true } catch { _ => false }
+pub fn keep_token(connection: u64, t: str) -> bool needs { ui.desktop.CredentialHost } {
+    try { ui.desktop.CredentialHost.set(SERVICE, account_of(connection), t)?; true } catch { _ => false }
 }
 
-pub fn forget_token() needs { ui.desktop.CredentialHost } {
-    try { ui.desktop.CredentialHost.delete(SERVICE, ACCOUNT)? } catch { _ => () }
+pub fn forget_token(connection: u64) needs { ui.desktop.CredentialHost } {
+    try { ui.desktop.CredentialHost.delete(SERVICE, account_of(connection))? } catch { _ => () }
 }
 
 // The Mac

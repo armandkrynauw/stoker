@@ -166,14 +166,14 @@ fn carry_out(t: Task, mut m: Model) needs { engine.World, engine.Kept, ui.deskto
         .PasteToken => {
             let copied = engine.pasted()
             if !core.is_token(copied) { m.note = "The clipboard has no GitHub token. Copy the token first."; return }
-            if !engine.keep_token(copied) { m.note = "The Keychain did not accept the token."; return }
+            if !engine.keep_token(core.GITHUB, copied) { m.note = "The Keychain did not accept the token."; return }
             engine.copy("")
             m.st.token = true
             m.st.problem = ""
             engine.send_order(core.Order { verb: .Refresh })
         }
         .ForgetToken => {
-            engine.forget_token()
+            engine.forget_token(core.GITHUB)
             m.st.token = false
             engine.send_order(core.Order { verb: .Refresh })
         }
