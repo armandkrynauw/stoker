@@ -3,7 +3,7 @@
   <h1></h1>
 </div>
 
-Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Every job gets a fresh Linux machine with Docker, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 14 or later.
+Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Every job gets a fresh Linux machine with Docker, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 15 or later.
 
 ![The Stoker window with two busy runners, one waiting job and the last results](docs/window.png)
 

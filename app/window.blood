@@ -18,7 +18,7 @@ impl ui.App<Msg> for Model {
 
 fn shell(m: Model, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, "Stoker", ui.app.WindowSpec {
-        kind: .Standard { initial_size: ui.app.Size.new(WIDE, TALL), min: .Some(ui.app.Size.new(780.0, 480.0)) }
+        kind: .Standard { initial_size: ui.Size.new(WIDE, TALL), min: .Some(ui.Size.new(780.0, 480.0)) }
         theme: if m.light() { .Light } else { .Dark }
         capacity: 12000
     })

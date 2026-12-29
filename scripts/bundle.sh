@@ -22,7 +22,7 @@ cat > "$1/Contents/Info.plist" <<XML
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>StokerReleases</key><string>$from</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 $3
 </dict></plist>
