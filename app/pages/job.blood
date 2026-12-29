@@ -7,7 +7,7 @@ fn job_page(m: Model, id: u64, p: Pal, mut v: ui.View<Msg>) {
         return
     }
     frame(mut v, "job", j.name, .Some(.Jobs), p, { mut v =>
-        if !j.url.is_empty() { press(mut v, "open", "Open on GitHub", p, .Visit(j.url.clone())) }
+        if !j.url.is_empty() { press(mut v, "open", "Open on ${m.service(j.repo).name()}", p, .Visit(j.url.clone())) }
         for r in m.st.runners {
             if r.phase != .Busy { continue }
             if r.job is .Some(had) { if had.id == id {

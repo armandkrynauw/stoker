@@ -1,7 +1,7 @@
 /// What holds for every repository. Each group has its own page, picked from the menu beside it.
 namespace stoker
 
-const GROUPS: [(Group, str, str); 5] = [(.General, "slider.horizontal.3", "General"), (.Appearance, "circle.lefthalf.filled", "Appearance"), (.GitHub, "key", "GitHub"), (.MacOS, "macwindow", "macOS"), (.Storage, "internaldrive", "Storage")]
+const GROUPS: [(Group, str, str); 6] = [(.General, "slider.horizontal.3", "General"), (.Appearance, "circle.lefthalf.filled", "Appearance"), (.GitHub, "key", "GitHub"), (.GitLab, "key", "GitLab"), (.MacOS, "macwindow", "macOS"), (.Storage, "internaldrive", "Storage")]
 
 fn settings_page(m: Model, group: Group, p: Pal, mut v: ui.View<Msg>) {
     frame(mut v, "settings", "Settings", .None, p, { mut v => v.space() }) { mut v =>
@@ -13,7 +13,8 @@ fn settings_page(m: Model, group: Group, p: Pal, mut v: ui.View<Msg>) {
                 match group {
                     .General => general(m, p, mut v)
                     .Appearance => appearance(m, p, mut v)
-                    .GitHub => github(m, p, mut v)
+                    .GitHub => connection(m, core.GITHUB, "", p, mut v)
+                    .GitLab => gitlab(m, p, mut v)
                     .MacOS => macos(m, p, mut v)
                     .Storage => storage(m, p, mut v)
                 }
@@ -67,20 +68,39 @@ fn appearance(m: Model, p: Pal, mut v: ui.View<Msg>) {
     }
 }
 
-fn github(m: Model, p: Pal, mut v: ui.View<Msg>) {
-    section(mut v, "github", "", p) { mut v =>
-        if m.st.token {
-            let ended = m.st.account(core.GITHUB).ends
-            let ends = if ended == 0 { "In your Keychain." } else if ended < m.now { "It no longer works. Paste a new one." } else { "In your Keychain. Stops working ${core.within(ended - m.now)}." }
-            setting(mut v, "token", "Token", ends, p) { mut v => press_in(mut v, "forget", if m.sure == "token" { "Remove it now?" } else { "Remove" }, p.red, p, .ForgetToken) }
+/// A connection's token: how long it works, and how to replace it.
+fn connection(m: Model, id: u64, title: str, p: Pal, mut v: ui.View<Msg>) {
+    let a = m.st.account(id)
+    section(mut v, "connection-$id", title, p) { mut v =>
+        if a.token {
+            let ends = if a.ends == 0 { "In your Keychain." } else if a.ends < m.now { "It no longer works. Paste a new one." } else { "In your Keychain. Stops working ${core.within(a.ends - m.now)}." }
+            let sure = m.sure == "token-$id"
+            setting(mut v, "token", "Token", if sure && id != core.GITHUB { "Its projects are removed too." } else { ends }, p) { mut v => press_in(mut v, "forget", if sure { "Remove it now?" } else { "Remove" }, p.red, p, .ForgetToken(id)) }
             rule(mut v, "r", p)
-            setting(mut v, "replace", "Replace it", "", p) { mut v =>
-                v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
-                    press(mut v, "new", "Create new", p, .NewToken)
-                    press(mut v, "paste", "Paste new", p, .PasteToken)
-                }
+        }
+        setting(mut v, "replace", if a.token { "Replace it" } else { "Token" }, if a.token { "" } else { "Stoker needs one to run jobs." }, p) { mut v =>
+            v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                press(mut v, "new", "Create new", p, .NewToken(id))
+                press(mut v, "paste", "Paste new", p, .PasteToken(id))
             }
-        } else { setting(mut v, "token", "Token", "Stoker needs one to run jobs.", p) { mut v => press(mut v, "go", "Connect GitHub", p, .Go(.Setup(""))) } }
+        }
+    }
+}
+
+/// Every GitLab server that is connected, and a place for one more.
+fn gitlab(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let any = false
+    for n in m.cfg.connections { if n.service == .GitLab { any = true; connection(m, n.id, n.server.replace("https://", ""), p, mut v) } }
+    section(mut v, "add", if any { "Another server" } else { "" }, p) { mut v =>
+        v.col("server", ui.Box { h: .Hug, gap: 10.0, pad: ui.Insets.all(16.0) }) { mut v =>
+            say(mut v, "why", "Enter your own server's address, or leave it empty for gitlab.com. Then create a token there, copy it, and paste it here.", 12.5, REG, p.soft)
+            let st = v.style(ui.Style { font: ui.Font.sized(13.0, REG), color: .Some(if m.server.is_empty() { p.soft } else { p.text }), caret_ink: .Some(p.text), bg: .Some(p.raised), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
+            v.field("address", "https://gitlab.com", m.server, ui.FieldSpec { h: .Fixed(34.0), style: st }) { move s => Msg.Server(move s) }
+            v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                primary(mut v, "new", "Create token", p, .NewToken(0))
+                press(mut v, "paste", "Paste token", p, .PasteToken(0))
+            }
+        }
     }
 }
 
@@ -108,6 +128,7 @@ fn macos(m: Model, p: Pal, mut v: ui.View<Msg>) {
 fn storage(m: Model, p: Pal, mut v: ui.View<Msg>) {
     section(mut v, "disk", "", p) { mut v =>
         for r in m.cfg.repos {
+            if !m.cfg.allows(r.id, .Linux) { continue }
             let i = m.st.image(r.id)
             setting(mut v, r.id, "Image for ${core.short(r.name)}", "", p) { mut v => say(mut v, "s", if i.size_mb == 0 { "Not prepared" } else { core.size(i.size_mb) }, 12.5, REG, p.soft) }
             rule(mut v, "r-${r.id}", p)

@@ -15,7 +15,7 @@ fn jobs_page(m: Model, p: Pal, mut v: ui.View<Msg>) {
         }
     }) { mut v =>
         let .Some(runs) = m.table() else { return }
-        if runs.is_empty() && m.sheets() == 1 { say(mut v, "none", if m.only_failed { "No job has failed." } else { "Jobs appear here when GitHub sends them." }, 13.0, REG, p.soft); return }
+        if runs.is_empty() && m.sheets() == 1 { say(mut v, "none", if m.only_failed { "No job has failed." } else { "Jobs appear here when they are sent." }, 13.0, REG, p.soft); return }
         let drawn = inner(mut v) >= DRAWN_FROM
         v.col("table", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: CARD, clip_children: true }) }) { mut v =>
             table_head(drawn, p, mut v)
@@ -68,7 +68,7 @@ fn run_rows(m: Model, r: core.Run, drawn: bool, p: Pal, mut v: ui.View<Msg>) {
     }
     if r.jobs.len() > RUN_ROWS {
         v.row("rest", ui.Box { h: .Fixed(32.0), align: .Center, pad: ui.Insets { left: 16.0 + INDENT, top: 0.0, right: 16.0, bottom: 0.0 } }) { mut v =>
-            line(mut v, "t", "${r.jobs.len() - RUN_ROWS} more jobs of this run are on GitHub.", 12.5, REG, p.soft)
+            line(mut v, "t", "${r.jobs.len() - RUN_ROWS} more jobs of this run are on ${m.service(r.jobs[0].repo).name()}.", 12.5, REG, p.soft)
         }
     }
 }

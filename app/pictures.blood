@@ -1,7 +1,7 @@
 /// Pictures of the window with made-up data, for checking its layout.
 namespace stoker
 
-/// Arguments: the file to write, then the page (`menu` for the panel in the menu bar, `jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `macos` with `building` or `unused`, `storage`, `connect`,
+/// Arguments: the file to write, then the page (`menu` for the panel in the menu bar, `jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `macos` with `building` or `unused`, `storage`, `github`, `gitlab`, `shared` for a project on GitLab with `off` or `first`, `connect`,
 /// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall`, `short`, `click=x,y`,
 /// `history` with `sheet=n` for more pages of jobs, `only-failed`, `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times`, `ctrl=keys` or `wheel=points`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost, MenuBar } {
@@ -170,6 +170,13 @@ fn sample(args: Vec<str>) -> Model {
     }
     if args.contains("storage") { m.page = .Settings(.Storage) }
     if args.contains("appearance") { m.page = .Settings(.Appearance) }
+    if args.contains("github") { m.page = .Settings(.GitHub) }
+    if args.contains("gitlab") || args.contains("shared") {
+        m.cfg.connections.push(core.Connection { id: 2, service: .GitLab, server: "https://gitlab.example.com" })
+        m.st.accounts.push(core.Account { connection: 2, token: true, ends: at + 58 * 86400 })
+        m.cfg.repos.push(core.Repo { macos: !args.contains("off"), ..core.on_gitlab(2, 7, "acme/apps/till") })
+        m.page = if args.contains("first") { .Setup("2-7") } else if args.contains("shared") { .Repo("2-7") } else { .Settings(.GitLab) }
+    }
     if args.contains("statistics") { m.page = .Statistics; m.past = sample_past(); if args.contains("week") { m.days = 7 } }
     m.st.version = "0.2.0"
     m.st.update.at = at - 240

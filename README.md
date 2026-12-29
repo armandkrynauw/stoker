@@ -3,7 +3,7 @@
   <h1></h1>
 </div>
 
-Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Every job gets a fresh machine, Linux with Docker or macOS with Xcode, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 15 or later.
+Stoker is a small macOS app that runs GitHub Actions and GitLab CI jobs on your own Mac. Every job gets a fresh machine, Linux with Docker or macOS with Xcode, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 15 or later.
 
 ![The Stoker window with two busy runners, one waiting job and the last results](docs/window.png)
 
@@ -31,6 +31,21 @@ The window takes you through these steps:
 ```yaml
 runs-on: stoker
 ```
+
+## Use GitLab
+
+GitLab jobs run on [macOS](#macos), for example to build and sign a Mac app. Linux jobs from GitLab don't work yet.
+
+1. In **Settings**, choose **GitLab** and add your server, or gitlab.com. Create the token there and paste it. The token's owner needs the role Maintainer in the project.
+2. Add a project, open it, and turn on **Run macOS jobs**.
+3. Send a job to your Mac in `.gitlab-ci.yml`:
+
+```yaml
+build:
+  tags: [stoker-macos]
+```
+
+A server on your local network works too. Jobs can reach that server, but nothing else there.
 
 ## What your jobs get
 

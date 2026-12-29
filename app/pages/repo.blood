@@ -2,16 +2,19 @@
 namespace stoker
 
 fn repo_page(m: Model, id: str, p: Pal, mut v: ui.View<Msg>) {
-    frame(mut v, "repo", core.short(m.cfg.name(id)), .None, p, { mut v => press(mut v, "open", "Open on GitHub", p, .Visit("https://github.com/${m.cfg.name(id)}")) }) { mut v =>
-        image_card(m, id, "Runner image", p, mut v)
+    frame(mut v, "repo", core.short(m.cfg.name(id)), .None, p, { mut v => press(mut v, "open", "Open on ${m.service(id).name()}", p, .Visit(m.cfg.page(m.cfg.find(id) ?? core.on_github(id)))) }) { mut v =>
+        let linux = m.service(id).places().contains(.Linux)
+        if linux { image_card(m, id, "Runner image", p, mut v) } else { macos_card(m, id, "Runners", p, mut v) }
         section(mut v, "size", "Each runner", p) { mut v =>
             setting(mut v, "cpus", "CPUs", "", p) { mut v => stepper(m, .Cpus, id, "", "CPUs", p, mut v) }
             rule(mut v, "a", p)
             setting(mut v, "memory", "Memory", "", p) { mut v => stepper(m, .Memory, id, " GB", "Memory", p, mut v) }
-            rule(mut v, "b", p)
-            setting(mut v, "ready", "Kept ready", "Jobs then start a few seconds sooner. Each one takes about 0.4 GB of memory while it waits.", p) { mut v => stepper(m, .Ready, id, "", "Kept ready", p, mut v) }
+            if linux {
+                rule(mut v, "b", p)
+                setting(mut v, "ready", "Kept ready", "Jobs then start a few seconds sooner. Each one takes about 0.4 GB of memory while it waits.", p) { mut v => stepper(m, .Ready, id, "", "Kept ready", p, mut v) }
+            }
         }
-        macos_card(m, id, p, mut v)
+        if linux { macos_card(m, id, "macOS", p, mut v) }
         if m.listed() is .Some(jobs) {
             if jobs.is_empty() { send_card(m, id, "Send it a job", p, mut v) }
             else {
@@ -23,23 +26,24 @@ fn repo_page(m: Model, id: str, p: Pal, mut v: ui.View<Msg>) {
         }
         v.row("end", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
             press_in(mut v, "remove", if m.sure == id { "Remove it now?" } else { "Remove repository" }, p.red, p, .Remove(id.clone()))
-            if m.sure == id { say(mut v, "what", "Its image is deleted. The setup script stays.", 12.5, REG, p.soft) }
+            if m.sure == id { say(mut v, "what", if m.service(id) == .GitHub { "Its image is deleted. The setup script stays." } else { "Its jobs then wait for another runner." }, 12.5, REG, p.soft) }
         }
     }
 }
 
 /// Lets its jobs use macOS, and says how the image for that stands.
-fn macos_card(m: Model, id: str, p: Pal, mut v: ui.View<Msg>) {
+fn macos_card(m: Model, id: str, title: str, p: Pal, mut v: ui.View<Msg>) {
     let on = if m.cfg.find(id) is .Some(r) { r.macos } else { false }
     let i = m.st.image(core.MACOS)
+    let label = if m.service(id) == .GitHub { "runs-on: ${core.MAC_LABEL}" } else { asks(.GitLab) }
     let (state, about) = match i.build {
         .Ready => ("Ready", "Has ${i.version}.")
         .Building => ("Preparing the image", if i.spare { "Jobs use the one before it meanwhile." } else { "Jobs wait for it. The first time takes about half an hour." })
         .Failed => ("The image could not be prepared", "")
         .Missing => ("The image is not prepared yet", "This starts by itself.")
     }
-    section(mut v, "macos", "macOS", p) { mut v =>
-        toggle(mut v, "on", "Run macOS jobs", if on || i.build == .Ready { "For jobs with $RUNS_ON_MACOS. Each machine gets at least 4 CPUs and 8 GB of memory." } else { "For jobs with $RUNS_ON_MACOS. Stoker first downloads macOS from Apple, 20 GB, and copies this Mac's Xcode into the image." }, on, p, .MacOS(id.clone()))
+    section(mut v, "macos", title, p) { mut v =>
+        toggle(mut v, "on", "Run macOS jobs", if on || i.build == .Ready { "For jobs with $label. Each machine gets at least 4 CPUs and 8 GB of memory." } else { "For jobs with $label. Stoker first downloads macOS from Apple, 20 GB, and copies this Mac's Xcode into the image." }, on, p, .MacOS(id.clone()))
         if on {
             rule(mut v, "r", p)
             setting(mut v, "state", state, about, p) { mut v => press(mut v, "see", "Open image", p, .Go(.Settings(.MacOS))) }
@@ -101,10 +105,10 @@ fn send_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
     section(mut v, "send", title, p) { mut v =>
         v.row("label", ui.Box { h: .Hug, min_h: 54.0, gap: 16.0, align: .Center, pad: ui.Insets.xy(16.0, 9.0) }) { mut v =>
             v.col("words", ui.Box { h: .Hug, gap: 3.0 }) { mut v =>
-                say(mut v, "code", RUNS_ON, 13.0, ui.FACE_MONO, p.text)
+                say(mut v, "code", asks(m.service(repo)), 13.0, ui.FACE_MONO, p.text)
                 say(mut v, "how", "Put this in each job that should run on this Mac, then push.", 12.0, REG, p.soft)
             }
-            press(mut v, "copy", if m.copied { "Copied" } else { "Copy" }, p, .CopyLabel)
+            press(mut v, "copy", if m.copied { "Copied" } else { "Copy" }, p, .CopyLabel(m.service(repo)))
         }
         for w in m.st.workflows {
             if w.repo != repo { continue }

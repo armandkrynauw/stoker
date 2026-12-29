@@ -157,25 +157,49 @@ fn read_jobs(mut m: Model) needs { engine.Kept, std.sys.Process } fails { sql.Er
 
 fn carry_out(t: Task, mut m: Model) needs { engine.World, engine.Kept, ui.desktop.CredentialHost } {
     match t {
-        .Save => try { store.keep_config(m.cfg)? } catch { e => m.note = "Your change was not saved. ${engine.database_trouble(e)}" }
+        .Save => keep(mut m)
         .Order(o) => engine.send_order(o)
         .Visit(url) => engine.visit(url)
         .EditScript(repo) => engine.edit_script(repo)
         .Terminal(name) => engine.open_terminal(name)
         .Copy(text) => engine.copy(text)
-        .PasteToken => {
-            let copied = engine.pasted()
-            if !core.is_token(copied, .GitHub) { m.note = "The clipboard has no GitHub token. Copy the token first."; return }
-            if !engine.keep_token(core.GITHUB, copied) { m.note = "The Keychain did not accept the token."; return }
-            engine.copy("")
-            m.st.token = true
-            m.st.problem = ""
-            engine.send_order(core.Order { verb: .Refresh })
-        }
-        .ForgetToken => {
-            engine.forget_token(core.GITHUB)
-            m.st.token = false
+        .PasteToken(connection) => paste_token(connection, mut m)
+        .ForgetToken(connection) => {
+            engine.forget_token(connection)
+            // A GitLab server is nothing without its token. GitHub's place stays, because every copy of Stoker has it.
+            if connection != core.GITHUB {
+                m.cfg.repos.retain { r => r.connection != connection }
+                m.cfg.connections.retain { n => n.id != connection }
+                keep(mut m)
+            }
+            m.st.accounts.retain { a => a.connection != connection }
+            m.st.token = m.st.accounts.any { a => a.token }
             engine.send_order(core.Order { verb: .Refresh })
         }
     }
+}
+
+fn keep(mut m: Model) needs { engine.World, engine.Kept } { try { store.keep_config(m.cfg)? } catch { e => m.note = "Your change was not saved. ${engine.database_trouble(e)}" } }
+
+/// Takes a token from the clipboard into the Keychain. With 0 it is for a GitLab server that is new here.
+fn paste_token(connection: u64, mut m: Model) needs { engine.World, engine.Kept, ui.desktop.CredentialHost } {
+    let service: core.Service = if connection == core.GITHUB { .GitHub } else { .GitLab }
+    let copied = engine.pasted()
+    if !core.is_token(copied, service) { m.note = "The clipboard has no ${service.name()} token. Copy the token first."; return }
+    let id = connection
+    if connection == 0 {
+        let .Some(server) = m.server_of(0) else { return }
+        id = core.GITHUB + 1
+        for n in m.cfg.connections { id = std.num.max(id, n.id + 1) }
+        for n in m.cfg.connections { if n.server == server { id = n.id } }
+        if !m.cfg.connections.any({ n => n.id == id }) { m.cfg.connections.push(core.Connection { id, service, server }) }
+    }
+    if !engine.keep_token(id, copied) { m.note = "The Keychain did not accept the token."; return }
+    if connection == 0 { keep(mut m); m.server = "" }
+    engine.copy("")
+    m.st.accounts.retain { a => a.connection != id }
+    m.st.accounts.push(core.Account { connection: id, token: true })
+    m.st.token = true
+    m.st.problem = ""
+    engine.send_order(core.Order { verb: .Refresh })
 }

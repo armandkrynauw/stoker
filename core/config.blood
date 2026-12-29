@@ -72,7 +72,7 @@ pub struct Config {
 pub fn on_github(name: str) -> Repo { Repo { id: name.clone(), name: name.clone() } }
 
 /// A project on GitLab, known by the number that never changes.
-pub fn on_gitlab(connection: u64, number: u64, name: str) -> Repo { Repo { id: "$connection-$number", connection, number, name: name.clone() } }
+pub fn on_gitlab(connection: u64, number: u64, name: str) -> Repo { Repo { id: "$connection-$number", connection, number, name: name.clone(), cpus: MAC_CPUS, memory_gb: MAC_MEMORY_GB } }
 
 pub fn Config.service(c: Config, repo: Repo) -> Service {
     for n in c.connections { if n.id == repo.connection { return n.service } }
