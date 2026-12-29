@@ -19,11 +19,11 @@ pub fn Model.commands(m: Model) -> Vec<Command> {
         all.push(Command { icon: "chart.bar", name: "Statistics", msg: .Go(.Statistics) })
         all.push(Command { icon: if m.cfg.paused { "play" } else { "pause" }, name: if m.cfg.paused { "Resume" } else { "Pause" }, about: if m.cfg.paused { "Take new jobs" } else { "Take no new jobs" }, msg: .Pause })
         for r in m.st.runners { if r.phase == .Busy { if r.job is .Some(j) { all.push(Command { icon: "terminal", name: "Open terminal", about: j.name.clone(), msg: .Terminal(r.name.clone()) }) } } }
-        for r in m.cfg.repos { all.push(Command { icon: "shippingbox", name: core.short(r.name), about: "Repository", msg: .Go(.Repo(r.name.clone())) }) }
+        for r in m.cfg.repos { all.push(Command { icon: "shippingbox", name: core.short(r.name), about: "Repository", msg: .Go(.Repo(r.id.clone())) }) }
         for r in m.cfg.repos {
             all.push(Command { icon: "arrow.up.right", name: "Open on GitHub", about: core.short(r.name), msg: .Visit("https://github.com/${r.name}") })
-            all.push(Command { icon: "pencil", name: "Edit setup script", about: core.short(r.name), msg: .EditScript(r.name.clone()) })
-            if m.st.image(r.name).build != .Building { all.push(Command { icon: "arrow.clockwise", name: "Prepare image again", about: core.short(r.name), msg: .Rebuild(r.name.clone()) }) }
+            all.push(Command { icon: "pencil", name: "Edit setup script", about: core.short(r.name), msg: .EditScript(r.id.clone()) })
+            if m.st.image(r.id).build != .Building { all.push(Command { icon: "arrow.clockwise", name: "Prepare image again", about: core.short(r.name), msg: .Rebuild(r.id.clone()) }) }
         }
         all.push(Command { icon: "doc.on.doc", name: "Copy $RUNS_ON", msg: .CopyLabel })
     }
@@ -32,7 +32,7 @@ pub fn Model.commands(m: Model) -> Vec<Command> {
     for (look, name) in LOOKS { if m.cfg.look != look { all.push(Command { icon: "circle.lefthalf.filled", name: name.clone(), about: "Theme", msg: .Look(look) }) } }
     if !m.st.version.is_empty() && m.st.update.offer != .Ready { all.push(Command { icon: "arrow.down", name: "Check for updates", msg: .LookForUpdate }) }
     if m.typed.trim().is_empty() { return all }
-    for j in m.jobs() { all.push(Command { icon: "list.bullet", name: j.name.clone(), about: "${j.branch} in ${core.short(j.repo)}", msg: .Go(.Job(j.id)) }) }
+    for j in m.jobs() { all.push(Command { icon: "list.bullet", name: j.name.clone(), about: "${j.branch} in ${core.short(j.repo_name)}", msg: .Go(.Job(j.id)) }) }
     let words = m.typed.lower()
     let found: Vec<Command> = []
     for c in all { if fits("${c.name} ${c.about}".lower(), words) { found.push(c.clone()) } }

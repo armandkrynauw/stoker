@@ -26,7 +26,7 @@ fn kept_ready(c: Config, repo: str) -> u64 { if c.find(repo) is .Some(r) { r.rea
 pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now: i64) -> Vec<Move> {
     let steps: Vec<Move> = []
     let all: Vec<Tally> = []
-    for r in c.repos { let _ = tally(r.name, mut all) }
+    for r in c.repos { let _ = tally(r.id, mut all) }
     let count = runners.len()
     for i in 0..runners.len() {
         let r = runners[i]

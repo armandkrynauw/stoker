@@ -110,7 +110,7 @@ fn busy_runner(m: Model, r: core.Runner, j: core.Job, w: f32, p: Pal, mut v: ui.
                 say(mut v, "time", core.span(m.now - r.since), 12.5, MED, p.text)
             }
             line(mut v, "branch", j.branch, 12.0, REG, p.soft)
-            if m.cfg.repos.len() > 1 { line(mut v, "repo", core.short(j.repo), 12.0, REG, p.soft) }
+            if m.cfg.repos.len() > 1 { line(mut v, "repo", core.short(j.repo_name), 12.0, REG, p.soft) }
             v.spacer("gap", .Fill, .Fixed(5.0))
             line(mut v, "step", if r.phase == .Cancelling { "Cancelling" } else { current(j) }, 12.0, REG, p.text)
         }
@@ -160,6 +160,6 @@ fn current(j: core.Job) -> str {
 fn idle_runner(m: Model, r: core.Runner, p: Pal, mut v: ui.View<Msg>) {
     v.col("idle", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) }), w: .Fill, h: .Fill, gap: 1.0 }) { mut v =>
         line(mut v, "name", match r.phase { .Starting => "Starting", .Stopping => "Stopping", .Busy => "Starting the job", _ => "Ready" }, 14.0, SEMI, p.soft)
-        if m.cfg.repos.len() > 1 { line(mut v, "where", core.short(r.repo), 12.0, REG, p.soft) }
+        if m.cfg.repos.len() > 1 { line(mut v, "where", core.short(m.cfg.name(r.repo)), 12.0, REG, p.soft) }
     }
 }

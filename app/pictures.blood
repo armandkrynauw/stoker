@@ -67,7 +67,7 @@ const PROBLEMS: [(str, str); 3] = [("refused", "GitHub refused the token. Replac
 
 fn sample_job(id: u64, name: str, repo: str, branch: str, outcome: core.Outcome, ago: i64, took: i64, run: u64 = 0) -> core.Job {
     let url = if run == 0 { "https://github.com" } else { "https://github.com/$repo/actions/runs/$run/job/$id" }
-    core.Job { id, repo: repo.clone(), name: name.clone(), workflow: "CI", branch: branch.clone(), url, outcome, since: SAMPLE_NOW - ago, took, memory_gb: 4, cpus: 2 }
+    core.Job { id, repo: repo.clone(), repo_name: repo.clone(), run: if run == 0 { "" } else { "$run" }, name: name.clone(), workflow: "CI", branch: branch.clone(), url, outcome, since: SAMPLE_NOW - ago, took, memory_gb: 4, cpus: 2 }
 }
 
 /// The same job with a name from a matrix, and a branch and workflow that are as long as they get.
@@ -105,7 +105,7 @@ fn sample_past() -> Vec<core.Past> {
         let outcome: core.Outcome = if i % 23 == 5 || i % 41 == 9 { .Failed } else if i % 37 == 3 { .Cancelled } else { .Passed }
         let day = (i * 11 + i / 7 * 3) % 30
         if day % 7 == 2 && i % 4 != 0 { continue }
-        past.push(core.Past { id: i, repo: if i % 5 == 0 { DEPOT } else { SHOP }, name: name.clone(), outcome, at: SAMPLE_NOW - day.to_i64() * 86400 - 900, waited: (i % 4).to_i64() + 1, took: took + (i % 17).to_i64(), memory_mb: memory + i % 13 * 20 })
+        past.push(core.Past { id: i, repo: if i % 5 == 0 { DEPOT } else { SHOP }, repo_name: if i % 5 == 0 { DEPOT } else { SHOP }, name: name.clone(), outcome, at: SAMPLE_NOW - day.to_i64() * 86400 - 900, waited: (i % 4).to_i64() + 1, took: took + (i % 17).to_i64(), memory_mb: memory + i % 13 * 20 })
     }
     past
 }
@@ -140,9 +140,9 @@ fn sample(args: Vec<str>) -> Model {
     ]
     if args.contains("blocked") { m.blocked = "A newer version of Stoker changed the database. Install the newest version."; return m }
     if args.contains("connect") || args.contains("choose") { m.page = .Setup(""); return m }
-    m.cfg.repos = [core.Repo { name: SHOP }]
+    m.cfg.repos = [core.on_github(SHOP)]
     if args.contains("prepare") || args.contains("send") { m.page = .Setup(SHOP); return m }
-    m.cfg.repos.push(core.Repo { name: DEPOT })
+    m.cfg.repos.push(core.on_github(DEPOT))
     m.recent = [
         core.Job { steps: sample_steps(true, false), load: sample_load(11, 4), ..sample_job(3, "check", SHOP, "faster-client-list", .Failed, 160, 43, 2) }
         core.Job { load: sample_load(27, 2), ..sample_job(1, "test", SHOP, "main", .Passed, 300, 107, 1) }
@@ -185,7 +185,7 @@ fn sample(args: Vec<str>) -> Model {
         for i in 3..9u64 { m.st.runners.push(core.Runner { name: "run-more-$i", repo: SHOP, slot: i, github: i, phase: .Busy, since: at - 20 - (i * 9).to_i64(), job: .Some(core.Job { steps: sample_steps(false, true), load: sample_load(6 + i * 3, i), ..sample_job(20 + i, if i % 2 == 0 { "test" } else { "components" }, SHOP, "faster-client-list", .Running, 20 + (i * 9).to_i64(), 0) }) }) }
     }
     if args.contains("long") {
-        for name in ["marketing-site", "design-tokens", "mobile", "docs", "infrastructure", "billing", "search", "playground", "payment-service", "notification-service", "customer-portal-frontend", "analytics", "identity", "reports"] { m.cfg.repos.push(core.Repo { name: "acme/$name" }) }
+        for name in ["marketing-site", "design-tokens", "mobile", "docs", "infrastructure", "billing", "search", "playground", "payment-service", "notification-service", "customer-portal-frontend", "analytics", "identity", "reports"] { m.cfg.repos.push(core.on_github("acme/$name")) }
         for r in mut m.st.runners { if r.job is .Some(had) { r.job = .Some(long_job(had)) } }
         m.recent = [long_job(j) for j in m.recent]
         m.past = [core.Past { name: "${p.name} (ubuntu-24.04, node 22, shard ${p.id % 4 + 1} of 4)", ..p.clone() } for p in m.past]

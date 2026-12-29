@@ -1,9 +1,31 @@
 /// What the owner chose. The window writes it and the helper reads it.
 namespace core
 
+/// A service that has jobs.
+@derive(std.Json, Eq, Copy)
+pub enum Service { GitHub }
+
+/// One account at a service on one server. Its token is in the Keychain.
+@derive(std.Json, Eq)
+pub struct Connection {
+    pub id: u64
+    pub service: Service
+    /// Its address, without a slash at the end.
+    pub server: str
+}
+
+/// The connection that every copy of Stoker starts with.
+pub const GITHUB: u64 = 1
+
 /// A repository whose jobs run here, and what each of its runners gets.
 @derive(std.Json, Eq)
 pub struct Repo {
+    /// What files, jobs and runners know it by. It never changes, also when the repository is renamed.
+    pub id: str
+    pub connection: u64 = GITHUB
+    /// The number that its service gave it, or 0 for one that was added before Stoker asked.
+    pub number: u64 = 0
+    /// What people and its service call it now, with everything it is in, such as `owner/name`.
     pub name: str
     pub ready: u64 = 0
     pub cpus: u64 = 2
@@ -15,6 +37,7 @@ pub enum Look { System, Light, Dark }
 
 @derive(std.Json, Eq)
 pub struct Config {
+    pub connections: Vec<Connection> = [Connection { id: GITHUB, service: .GitHub, server: "https://github.com" }]
     pub repos: Vec<Repo> = []
     pub max: u64 = 3
     pub on_battery: bool = false
@@ -25,8 +48,20 @@ pub struct Config {
     pub menu: bool = true
 }
 
-pub fn Config.has(c: Config, name: str) -> bool { c.repos.any { r => r.name == name } }
-pub fn Config.find(c: Config, name: str) -> Option<Repo> {
-    for r in c.repos { if r.name == name { return .Some(r.clone()) } }
+/// A repository on GitHub that is added now, with `name` as its id.
+pub fn on_github(name: str) -> Repo { Repo { id: name.clone(), name: name.clone() } }
+
+pub fn Config.has(c: Config, id: str) -> bool { c.repos.any { r => r.id == id } }
+pub fn Config.find(c: Config, id: str) -> Option<Repo> {
+    for r in c.repos { if r.id == id { return .Some(r.clone()) } }
     .None
 }
+
+/// What a repository is called now. One that was removed goes by its id.
+pub fn Config.name(c: Config, id: str) -> str { if c.find(id) is .Some(r) { r.name.clone() } else { id.clone() } }
+
+/// Two services can give the same number to different jobs, so the connection is part of a job's own id. GitHub's stay as they are.
+pub fn job_id(connection: u64, number: u64) -> u64 { (connection - GITHUB) << 48 | number }
+
+/// The number that its service knows a job by.
+pub fn job_number(id: u64) -> u64 { id & 0xffff_ffff_ffff }

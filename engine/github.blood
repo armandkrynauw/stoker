@@ -93,12 +93,15 @@ fn outcome_of(status: str, how: str) -> core.Outcome {
 
 fn between(started: i64, ended: i64) -> i64 { if started > 0 && ended > started { ended - started } else { 0 } }
 
+/// A job's address ends in `/runs/<run>/job/<job>`, so all jobs of a run start the same.
+fn run_of(url: str) -> str { if url.contains("/job/") { url.split("/job/")[0].clone() } else { "" } }
+
 fn job_of(repo: str, j: GhJob) -> core.Job {
     let started = seconds_of(j.started_at ?? "")
     let outcome = outcome_of(j.status, j.conclusion ?? "")
     let steps = [core.Step { name: s.name.clone(), outcome: outcome_of(s.status, s.conclusion ?? ""), since: seconds_of(s.started_at ?? ""), took: between(seconds_of(s.started_at ?? ""), seconds_of(s.completed_at ?? "")) } for s in j.steps]
     core.Job {
-        id: j.id, repo: repo.clone(), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps
+        id: j.id, repo: repo.clone(), repo_name: repo.clone(), run: run_of(owned(j.html_url)), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps
         since: if outcome == .Waiting { seconds_of(j.created_at ?? "") } else { started }
         took: between(started, seconds_of(j.completed_at ?? "")), waited: if outcome == .Waiting { 0 } else { between(seconds_of(j.created_at ?? ""), started) }
     }

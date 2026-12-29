@@ -54,7 +54,7 @@ fn run_rows(m: Model, r: core.Run, drawn: bool, p: Pal, mut v: ui.View<Msg>) {
         ringed(mut v, 12.0, ui.Insets.xy(11.0, 5.0)) { mut v =>
             glyph(mut v, "fold", if open { "chevron.down" } else { "chevron.right" }, 9.0, p.soft)
             outcome_glyph(mut v, outcome, p)
-            let what = if m.cfg.repos.len() > 1 { "${j.workflow} in ${core.short(j.repo)}" } else { j.workflow.clone() }
+            let what = if m.cfg.repos.len() > 1 { "${j.workflow} in ${core.short(j.repo_name)}" } else { j.workflow.clone() }
             named(mut v, j.branch, SEMI, "${if r.jobs.len() == 1 { "1 job" } else { "${r.jobs.len()} jobs" }} · $what", p)
             let took = r.took(m.now)
             right(mut v, "took", if outcome == .Waiting && took == 0 { "" } else { core.span(took) }, TOOK_W, p.soft)

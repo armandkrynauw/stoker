@@ -4,7 +4,7 @@ namespace stoker
 fn click(mut m: Model, msg: Msg) { on(mut m, msg.clone(), mut ui.Cmds.new<Msg>()) }
 
 test "a destructive choice needs a second click on the same thing" {
-    let m = Model { cfg: core.Config { repos: [core.Repo { name: "a/b" }, core.Repo { name: "a/c" }] } }
+    let m = Model { cfg: core.Config { repos: [core.on_github("a/b"), core.on_github("a/c")] } }
     click(mut m, .Remove("a/b"))
     assert m.cfg.repos.len() == 2 && m.todo.is_empty()
     click(mut m, .Remove("a/c"))
@@ -13,11 +13,11 @@ test "a destructive choice needs a second click on the same thing" {
     click(mut m, .Remove("a/c"))
     assert m.cfg.repos.len() == 2
     click(mut m, .Remove("a/c"))
-    assert m.cfg.repos == [core.Repo { name: "a/b" }]
+    assert m.cfg.repos == [core.on_github("a/b")]
 }
 
 test "limits stay within what a Mac can hold, and one repository's do not change another's" (_seed: u64, turns: [u8; 48]) {
-    let m = Model { cfg: core.Config { repos: [core.Repo { name: "a/b" }, core.Repo { name: "a/c" }] } }
+    let m = Model { cfg: core.Config { repos: [core.on_github("a/b"), core.on_github("a/c")] } }
     let all: Vec<Limit> = [.Ready, .Max, .Cpus, .Memory]
     for t in turns {
         let what = all[(t % 4u8).to_u64()]
@@ -27,7 +27,7 @@ test "limits stay within what a Mac can hold, and one repository's do not change
             assert l.read(m.cfg, "a/b") >= low && l.read(m.cfg, "a/b") <= high
         }
     }
-    assert m.cfg.repos[1] == core.Repo { name: "a/c" }
+    assert m.cfg.repos[1] == core.on_github("a/c")
 }
 
 test "choosing a repository leads on to its setup" {
@@ -38,7 +38,7 @@ test "choosing a repository leads on to its setup" {
 }
 
 test "Return does what is picked in the list of commands" {
-    let m = Model { st: core.State { token: true }, cfg: core.Config { repos: [core.Repo { name: "a/shop" }, core.Repo { name: "a/depot" }] } }
+    let m = Model { st: core.State { token: true }, cfg: core.Config { repos: [core.on_github("a/shop"), core.on_github("a/depot")] } }
     click(mut m, .Find(true))
     click(mut m, .Type("GitHub depot"))
     click(mut m, .Choose(m.picked))
@@ -55,7 +55,7 @@ test "Return does what is picked in the list of commands" {
 }
 
 test "what is picked in the list of commands is always in view" (_seed: u64, turns: [u8; 48]) {
-    let m = Model { finding: true, st: core.State { token: true }, cfg: core.Config { repos: [core.Repo { name: "a/${i}" } for i in 0..9] } }
+    let m = Model { finding: true, st: core.State { token: true }, cfg: core.Config { repos: [core.on_github("a/${i}") for i in 0..9] } }
     for t in turns {
         let view = 100.0 + (t % 5u8).to_f32() * 50.0
         if t < 60u8 { click(mut m, .Roll(t.to_f32() * 9.0)) }
@@ -78,9 +78,9 @@ test "a repository's page waits for its own jobs instead of saying that it has n
 
 test "the list of jobs keeps a live run together on its first page, and opens what needs a look" {
     let at = "https://github.com/a/b/actions/runs"
-    let done = core.Job { id: 1, repo: "a/b", name: "check", url: "$at/7/job/1", outcome: .Passed }
-    let old = core.Job { id: 3, repo: "a/b", name: "check", url: "$at/6/job/3", outcome: .Passed }
-    let live = core.Job { id: 2, repo: "a/b", name: "test", url: "$at/7/job/2", outcome: .Waiting }
+    let done = core.Job { id: 1, repo: "a/b", name: "check", run: "$at/7", outcome: .Passed }
+    let old = core.Job { id: 3, repo: "a/b", name: "check", run: "$at/6", outcome: .Passed }
+    let live = core.Job { id: 2, repo: "a/b", name: "test", run: "$at/7", outcome: .Waiting }
     let m = Model { st: core.State { waiting: [live.clone()] } }
     click(mut m, .Go(.Jobs))
     assert m.table() is .None
@@ -118,7 +118,7 @@ test "the menu bar counts running jobs, and says what stops new ones" {
 
 test "each thing in the menu bar's panel does what it says" {
     let m = Model { st: core.State { token: true, waiting: [core.Job { id: i, repo: "a/b", name: "job $i" } for i in 1..7u64], runners: [core.Runner { name: "a", repo: "a/b", phase: .Busy, job: .Some(core.Job { id: 9, repo: "a/b", name: "job 9", outcome: .Running }) }] } }
-    m.cfg.repos = [core.Repo { name: "a/b" }]
+    m.cfg.repos = [core.on_github("a/b")]
     let (panel, msgs) = panel_of(m)
     assert panel.notice.is_empty() && panel.lines.len() == LISTED + 1 && panel.buttons.len() == 2
     assert panel.lines[0].name == "job 9" && msgs[panel.lines[0].act] == .Go(.Job(9))

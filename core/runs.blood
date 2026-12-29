@@ -1,8 +1,8 @@
 /// The jobs that one push or one click started, which GitHub calls a run.
 namespace core
 
-/// A job's address ends in `/runs/<run>/job/<job>`, so all jobs of a run start the same. A job without one is a run of its own.
-pub fn run_key(j: Job) -> str { if j.url.contains("/job/") { j.url.split("/job/")[0].clone() } else { "${j.id}" } }
+/// A job without a run is a run of its own.
+pub fn run_key(j: Job) -> str { if j.run.is_empty() { "${j.id}" } else { j.run.clone() } }
 
 @derive(Eq)
 pub struct Run {

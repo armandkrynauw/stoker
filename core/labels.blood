@@ -17,7 +17,7 @@ pub fn takes(wanted: Vec<str>) -> bool {
     ours
 }
 
-/// A repository's name as a file name. An owner's name never has two hyphens in a row, so no two repositories share one.
+/// A repository's id as a file name. An owner's name never has two hyphens in a row, so no two repositories share one.
 pub fn slug(repo: str) -> str { repo.lower().replace("/", "--") }
 
 /// The repository without its owner.
