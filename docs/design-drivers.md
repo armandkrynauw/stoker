@@ -1,6 +1,6 @@
 # Design: more services, more kinds of machine
 
-**Status:** agreed, apart from two open decisions at the end. Nothing here is built yet. When it is, `ARCHITECTURE.md` takes over and this file goes.
+**Status:** agreed. `ARCHITECTURE.md` says what is built. When it is, `ARCHITECTURE.md` takes over and this file goes.
 
 Stoker runs GitHub jobs in Linux machines on a Mac. This design lets a job come from GitHub or GitLab, and run in Linux or on macOS. A third of either should cost one new driver, and no change to the rules, the helper's loop, or the pages.
 
@@ -200,5 +200,5 @@ Each step is one pull request that leaves Stoker working.
 | macOS (Local) | Off for each project until its owner switches it on, never for public repositories, and as closed as possible |
 | What comes first | GitLab with macOS (Local) |
 | Conventional Commits | Yes, from step 1 |
-| The labels `stoker` and `stoker-macos` | Open |
-| A macOS user for jobs, as step 9 | Open |
+| The labels | `stoker` and `stoker-macos` |
+| A macOS user for jobs | Later, after the first version works |
