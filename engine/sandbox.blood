@@ -1,0 +1,38 @@
+/// The places that jobs run in. Each kind is a namespace with the functions that are matched on here,
+/// and nothing outside of this file asks which kind it is.
+namespace engine
+
+/// The CPU time in microseconds and the memory in kilobytes that a place uses.
+@derive(Copy)
+pub struct Use { cpu_usec: u64, memory_kb: u64 }
+
+/// What one look at a place says.
+@derive(Copy)
+pub struct Look { ended: bool, taken: bool, use: Use }
+
+/// Starts a place without waiting for it. Answers which version of the kept downloads it got.
+fn launch(place: core.Place, name: str, slot: u64, repo: core.Repo) -> i64 needs { World } fails { Trouble } { match place { .Linux => linux.launch(name, slot, repo)? } }
+
+/// Waits until the place is there, and starts the runner in it for one job.
+fn light(place: core.Place, name: str, t: Ticket) needs { World } fails { Trouble } { match place { .Linux => linux.light(name, t)? } }
+
+/// Whether the runner has ended, whether it has a job, and what it uses. None when the place doesn't answer.
+fn look_at(place: core.Place, name: str) -> Option<Look> needs { World } { match place { .Linux => linux.look_at(name) } }
+
+/// Only what it uses, which is quicker.
+fn use_of(place: core.Place, name: str) -> Option<Use> needs { World } { match place { .Linux => linux.use_of(name) } }
+
+/// The end of what the running step has said, or empty.
+fn heard(place: core.Place, name: str) -> str needs { World } { match place { .Linux => linux.heard(name) } }
+
+/// What the runner itself said.
+fn runner_log(place: core.Place, name: str) -> str needs { World } { match place { .Linux => linux.runner_log(name) } }
+
+/// Has the runner cancel its job and end. It tells its service first, so this doesn't wait for it.
+fn cancel(place: core.Place, name: str) needs { World } { match place { .Linux => linux.cancel(name) } }
+
+/// Makes what the job downloaded the start of later jobs, unless another job did so since `version`.
+fn keep_downloads(place: core.Place, name: str, repo: str, version: i64) needs { World } fails { Trouble } { match place { .Linux => keep(name, repo, version)? } }
+
+/// Ends everything in the place and deletes it.
+fn clear(place: core.Place, name: str) needs { World } { match place { .Linux => delete_machine(name) } }

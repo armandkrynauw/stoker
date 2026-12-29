@@ -45,7 +45,7 @@ const server = Bun.serve({
     if (req.headers.get("authorization") !== "Bearer good") return new Response("{}", { status: 401 });
     if (u.pathname.startsWith("/repos/test/broken/")) return new Response("{}", { status: 404 });
     if (u.pathname === "/rate_limit") return new Response("{}", { headers: { "github-authentication-token-expiration": iso(Date.now() + 80 * 86400e3)!.replace("T", " ").replace("Z", " UTC") } });
-    if (u.pathname.endsWith("/logs")) return Response.redirect(`http://localhost:${server.port}/blob`, 302);
+    if (u.pathname.endsWith("/logs")) return Response.redirect(`http://127.0.0.1:${server.port}/blob`, 302);
     if (u.pathname.endsWith("/actions/workflows")) return send({ workflows: [{ name: "CI", path: ".github/workflows/ci.yml", state: "active" }, { name: "Old", path: ".github/workflows/old.yml", state: "disabled_manually" }] });
     if (u.pathname === "/user/repos") return send([{ full_name: "test/demo", archived: false }, { full_name: "test/other", archived: false }]);
     if (u.pathname.endsWith("/generate-jitconfig")) { const b = (await req.json()) as { name: string }; const id = next++; runners.set(id, { name: b.name, at: Date.now(), done: false }); return Response.json({ runner: { id }, encoded_jit_config: btoa(process.env.RUNNER_SECONDS ?? "20") }, { status: 201 }); }

@@ -1,0 +1,53 @@
+/// The services that jobs come from. Each one is a namespace with the functions that are matched on here,
+/// and nothing outside of this file asks which service it is.
+namespace engine
+
+/// A repository with all that its service needs to answer for it.
+pub struct Source { repo: core.Repo, service: core.Service, server: str, token: str }
+
+/// A job that a runner can take, the name of the runner that has it, and whether it may run merged code.
+pub struct Open { job: core.Job, runner: str, merged: bool }
+
+/// What a new runner signs in with: the id that its service gave it, and a secret for one job.
+pub struct Ticket { id: u64, secret: str }
+
+/// The connections and their tokens, as they are during one look.
+struct Access { c: core.Config, tokens: Vec<(u64, str)> }
+
+fn access(c: core.Config) -> Access needs { ui.desktop.CredentialHost, std.sys.Env } {
+    let tokens: Vec<(u64, str)> = []
+    for n in c.connections { let t = token(n.id); if !t.is_empty() { tokens.push((n.id, t)) } }
+    Access { c: c.clone(), tokens }
+}
+
+/// Where a repository's jobs come from. One that was just removed still has runners to sign off.
+fn Access.source(a: Access, id: str) -> Source {
+    let repo = a.c.find(id) ?? core.on_github(id)
+    let from = Source { service: .GitHub, server: "", token: "", repo }
+    for n in a.c.connections { if n.id == from.repo.connection { from.service = n.service; from.server = n.server.clone() } }
+    for (connection, t) in a.tokens { if connection == from.repo.connection { from.token = t.clone() } }
+    from
+}
+
+/// The jobs that wait for these runners, and those that they may have.
+fn jobs_open(from: Source) -> Vec<Open> needs { World, std.tasks.Tasks } fails { Trouble } { match from.service { .GitHub => github.jobs_open(from)? } }
+
+/// The job that a runner had, which may have been one of `maybe`.
+fn job_had_by(from: Source, runner: str, maybe: Vec<core.Job>) -> Option<core.Job> needs { World } fails { Trouble } { match from.service { .GitHub => github.job_had_by(from, runner, maybe)? } }
+
+fn job_now(from: Source, id: u64) -> core.Job needs { World } fails { Trouble } { match from.service { .GitHub => github.job_now(from, id)? } }
+
+/// Whether the job passed and ran merged code, by the service's word and not the machine's.
+fn passed_on_main(from: Source, id: u64) -> bool needs { World } fails { Trouble } { match from.service { .GitHub => github.passed_on_main(from, id)? } }
+
+/// Saves a finished job's whole log.
+fn save_log(from: Source, id: u64) needs { World } { match from.service { .GitHub => github.save_log(from, id) } }
+
+/// Registers a runner for one job.
+fn sign_up(from: Source, name: str) -> Ticket needs { World } fails { Trouble } { match from.service { .GitHub => github.sign_up(from, name)? } }
+
+/// Fails when the service has just given the runner a job, which is how a retiring runner is kept.
+fn sign_off(from: Source, id: u64) needs { World } fails { Trouble } { if id > 0 { match from.service { .GitHub => github.sign_off(from, id)? } } }
+
+/// The files that say which jobs there are.
+fn workflows(from: Source) -> Vec<core.Workflow> needs { World } fails { Trouble } { match from.service { .GitHub => github.workflows(from)? } }

@@ -1,19 +1,19 @@
-/// Calls GitHub's API and puts its answers in our words.
-namespace engine
+/// GitHub: calls its API and puts the answers in our words.
+namespace engine.github
 
-fn api() -> str needs { std.sys.Env } { std.sys.Env.var("STOKER_API") ?? "https://api.github.com" }
+pub fn api() -> str needs { std.sys.Env } { std.sys.Env.var("STOKER_API") ?? "https://api.github.com" }
 
 /// Calls GitHub. Unchanged answers come from the cache and do not count against the hourly limit.
-fn github(method: str, path: str, body: str, token: str) -> str needs { World } fails { Trouble } {
+fn call(method: str, path: str, body: str, token: str) -> str needs { engine.World } fails { engine.Trouble } {
     let args = call_of(method, path, body)
-    answer_of(method, path, run_secret("/usr/bin/curl", args, sign(token), 20)?)?
+    answer_of(method, path, engine.run_secret("/usr/bin/curl", args, sign(token), 20)?)?
 }
 
 /// Reads several paths at the same time.
-fn github_all(paths: Vec<str>, token: str) -> Vec<str> needs { World, std.tasks.Tasks } fails { Trouble } {
+fn call_all(paths: Vec<str>, token: str) -> Vec<str> needs { engine.World, std.tasks.Tasks } fails { engine.Trouble } {
     let calls = [call_of("GET", p, "") for p in paths]
     let signed = sign(token)
-    let said = std.tasks.par_map(calls, { args => try run_secret("/usr/bin/curl", args, signed, 20) })
+    let said = std.tasks.par_map(calls, { args => try engine.run_secret("/usr/bin/curl", args, signed, 20) })
     let answers: Vec<str> = []
     for i in 0..paths.len() { answers.push(answer_of("GET", paths[i], said[i].clone()?)?) }
     answers
@@ -21,9 +21,9 @@ fn github_all(paths: Vec<str>, token: str) -> Vec<str> needs { World, std.tasks.
 
 fn sign(token: str) -> str { "header = \"Authorization: Bearer $token\"\n" }
 
-fn kept_answer(path: str) -> str needs { std.sys.Env } { "${home()}/cache/${mark(path)}" }
+fn kept_answer(path: str) -> str needs { std.sys.Env } { "${engine.home()}/cache/${engine.mark(path)}" }
 
-fn call_of(method: str, path: str, body: str) -> Vec<str> needs { World } {
+fn call_of(method: str, path: str, body: str) -> Vec<str> needs { engine.World } {
     let args: Vec<str> = ["-sS", "-m", "15", "--config", "-", "-X", method.clone(), "-w", "\n%{http_code}", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28"]
     let kept = kept_answer(path)
     if method == "GET" {
@@ -35,7 +35,7 @@ fn call_of(method: str, path: str, body: str) -> Vec<str> needs { World } {
     args
 }
 
-fn answer_of(method: str, path: str, said: str) -> str needs { World } fails { Trouble } {
+fn answer_of(method: str, path: str, said: str) -> str needs { engine.World } fails { engine.Trouble } {
     let kept = kept_answer(path)
     let cut = said.len() - std.num.min(said.len(), 3)
     let code = said[cut..].clone()
@@ -44,7 +44,7 @@ fn answer_of(method: str, path: str, said: str) -> str needs { World } fails { T
     // What should go is gone already.
     if method == "DELETE" && code == "404" { return "" }
     if !code.starts_with("2") {
-        fail trouble(if code == "401" { "GitHub refused the token. Replace it in Settings." }
+        fail engine.trouble(if code == "401" { "GitHub refused the token. Replace it in Settings." }
             else if code == "429" || (code == "403" && answer.lower().contains("rate limit")) { "GitHub allows no more requests for now. Stoker keeps trying." }
             else if code == "403" || code == "404" { "The token has no access, or lacks a permission." }
             else { "GitHub answered $code" })
@@ -59,8 +59,8 @@ fn answer_of(method: str, path: str, said: str) -> str needs { World } fails { T
     answer
 }
 
-fn understand<T: std.Json>(text: str) -> T fails { Trouble } {
-    try { std.json.decode<T>(text)? } catch { std.json.Bad { .. } => fail trouble("GitHub's answer was not understood") }
+fn understand<T: std.Json>(text: str) -> T fails { engine.Trouble } {
+    try { std.json.decode<T>(text)? } catch { std.json.Bad { .. } => fail engine.trouble("GitHub's answer was not understood") }
 }
 
 @derive(std.Json) struct GhRepo { full_name: str, archived: bool = false }
@@ -81,10 +81,10 @@ fn understand<T: std.Json>(text: str) -> T fails { Trouble } {
 @derive(std.Json) struct GhJobs { jobs: Vec<GhJob> }
 @derive(std.Json) struct GhJit { runner: GhNew, encoded_jit_config: str }
 @derive(std.Json, Copy) struct GhNew { id: u64 }
-@derive(std.Json) struct GhAsset { name: str, url: str = "", digest: Option<str> = .None }
-@derive(std.Json) struct GhRelease { tag_name: str, html_url: Option<str> = .None, assets: Vec<GhAsset> }
+@derive(std.Json) pub struct GhAsset { name: str, url: str = "", digest: Option<str> = .None }
+@derive(std.Json) pub struct GhRelease { tag_name: str, html_url: Option<str> = .None, assets: Vec<GhAsset> }
 
-fn owned(o: Option<str>) -> str { if o is .Some(s) { s.clone() } else { "" } }
+pub fn owned(o: Option<str>) -> str { if o is .Some(s) { s.clone() } else { "" } }
 
 fn outcome_of(status: str, how: str) -> core.Outcome {
     if status == "in_progress" { .Running } else if status != "completed" { .Waiting }
@@ -96,57 +96,55 @@ fn between(started: i64, ended: i64) -> i64 { if started > 0 && ended > started 
 /// A job's address ends in `/runs/<run>/job/<job>`, so all jobs of a run start the same.
 fn run_of(url: str) -> str { if url.contains("/job/") { url.split("/job/")[0].clone() } else { "" } }
 
-fn job_of(repo: str, j: GhJob) -> core.Job {
-    let started = seconds_of(j.started_at ?? "")
+fn job_of(repo: core.Repo, j: GhJob) -> core.Job {
+    let started = engine.seconds_of(j.started_at ?? "")
     let outcome = outcome_of(j.status, j.conclusion ?? "")
-    let steps = [core.Step { name: s.name.clone(), outcome: outcome_of(s.status, s.conclusion ?? ""), since: seconds_of(s.started_at ?? ""), took: between(seconds_of(s.started_at ?? ""), seconds_of(s.completed_at ?? "")) } for s in j.steps]
+    let steps = [core.Step { name: s.name.clone(), outcome: outcome_of(s.status, s.conclusion ?? ""), since: engine.seconds_of(s.started_at ?? ""), took: between(engine.seconds_of(s.started_at ?? ""), engine.seconds_of(s.completed_at ?? "")) } for s in j.steps]
     core.Job {
-        id: j.id, repo: repo.clone(), repo_name: repo.clone(), run: run_of(owned(j.html_url)), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps
-        since: if outcome == .Waiting { seconds_of(j.created_at ?? "") } else { started }
-        took: between(started, seconds_of(j.completed_at ?? "")), waited: if outcome == .Waiting { 0 } else { between(seconds_of(j.created_at ?? ""), started) }
+        id: core.job_id(repo.connection, j.id), repo: repo.id.clone(), repo_name: repo.name.clone(), run: run_of(owned(j.html_url)), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps
+        since: if outcome == .Waiting { engine.seconds_of(j.created_at ?? "") } else { started }
+        took: between(started, engine.seconds_of(j.completed_at ?? "")), waited: if outcome == .Waiting { 0 } else { between(engine.seconds_of(j.created_at ?? ""), started) }
     }
 }
 
 /// The repository's own workflow files that are switched on.
-fn workflows(repo: str, token: str) -> Vec<core.Workflow> needs { World } fails { Trouble } {
-    let found = understand<GhWorkflows>(github("GET", "/repos/$repo/actions/workflows?per_page=50", "", token)?)?
-    [core.Workflow { repo: repo.clone(), name: w.name.clone(), path: w.path.clone() } for w in found.workflows if w.state == "active" && w.path.starts_with(".github/")]
+pub fn workflows(from: engine.Source) -> Vec<core.Workflow> needs { engine.World } fails { engine.Trouble } {
+    let found = understand<GhWorkflows>(call("GET", "/repos/${from.repo.name}/actions/workflows?per_page=50", "", from.token)?)?
+    [core.Workflow { repo: from.repo.id.clone(), name: w.name.clone(), path: w.path.clone() } for w in found.workflows if w.state == "active" && w.path.starts_with(".github/")]
 }
 
 /// GitHub sends the day a token ends with every answer.
-fn token_ends(token: str) -> i64 needs { World } {
-    let said = run_secret("/usr/bin/curl", ["-sS", "-m", "15", "--config", "-", "-o", "/dev/null", "-w", "%header{github-authentication-token-expiration}", "${api()}/rate_limit"], "header = \"Authorization: Bearer $token\"\n", 20) ?? ""
-    seconds_of(said.trim().replace(" UTC", "Z").replace(" ", "T"))
+pub fn token_ends(token: str) -> i64 needs { engine.World } {
+    let said = engine.run_secret("/usr/bin/curl", ["-sS", "-m", "15", "--config", "-", "-o", "/dev/null", "-w", "%header{github-authentication-token-expiration}", "${api()}/rate_limit"], sign(token), 20) ?? ""
+    engine.seconds_of(said.trim().replace(" UTC", "Z").replace(" ", "T"))
 }
 
-fn repos_reached(token: str) -> Vec<str> needs { World } fails { Trouble } {
+pub fn repos_reached(token: str) -> Vec<str> needs { engine.World } fails { engine.Trouble } {
     let names: Vec<str> = []
     for n in 1..11 {
-        let page = understand<Vec<GhRepo>>(github("GET", "/user/repos?per_page=100&sort=pushed&page=$n", "", token)?)?
+        let page = understand<Vec<GhRepo>>(call("GET", "/user/repos?per_page=100&sort=pushed&page=$n", "", token)?)?
         for r in page { if !r.archived { names.push(r.full_name.clone()) } }
         if page.len() < 100 { break }
     }
     names
 }
 
-/// A job that a runner can take, the name of the runner that has it, and what started its run.
-struct Open { job: core.Job, runner: str, event: str }
-
 /// The jobs of every unfinished run that these runners can take.
-fn jobs_open(repo: str, token: str) -> Vec<Open> needs { World, std.tasks.Tasks } fails { Trouble } {
+pub fn jobs_open(from: engine.Source) -> Vec<engine.Open> needs { engine.World, std.tasks.Tasks } fails { engine.Trouble } {
+    let (repo, token) = (from.repo.name.clone(), from.token.clone())
     let runs: Vec<GhRun> = []
-    for list in github_all(["/repos/$repo/actions/runs?status=$s&per_page=100" for s in ["queued", "in_progress"]], token)? {
+    for list in call_all(["/repos/$repo/actions/runs?status=$s&per_page=100" for s in ["queued", "in_progress"]], token)? {
         for r in understand<GhRuns>(list)?.workflow_runs { if !runs.any({ had => had.id == r.id }) { runs.push(r.clone()) } }
     }
-    let found: Vec<Open> = []
+    let found: Vec<engine.Open> = []
     // A matrix can have 256 jobs.
     for n in 1..11 {
         let more: Vec<GhRun> = []
-        let pages = github_all(["/repos/$repo/actions/runs/${r.id}/jobs?per_page=100&page=$n" for r in runs], token)?
+        let pages = call_all(["/repos/$repo/actions/runs/${r.id}/jobs?per_page=100&page=$n" for r in runs], token)?
         for i in 0..runs.len() {
             let page = understand<GhJobs>(pages[i])?
             // Other states wait for a person or for another run, not for a runner.
-            for j in page.jobs { if core.takes(j.labels) && (j.status == "queued" || j.status == "in_progress") { found.push(Open { job: job_of(repo, j), runner: owned(j.runner_name), event: runs[i].event.clone() }) } }
+            for j in page.jobs { if core.takes(j.labels) && (j.status == "queued" || j.status == "in_progress") { found.push(engine.Open { job: job_of(from.repo, j), runner: owned(j.runner_name), merged: core.runs_merged(runs[i].event) }) } }
             if page.jobs.len() == 100 { more.push(runs[i].clone()) }
         }
         if more.is_empty() { break }
@@ -157,64 +155,72 @@ fn jobs_open(repo: str, token: str) -> Vec<Open> needs { World, std.tasks.Tasks 
 
 /// The job that a runner had. A short one is not among the open jobs any more, so this looks at the ones that were
 /// waiting a moment ago, and then at the newest runs.
-fn job_had_by(repo: str, runner: str, maybe: Vec<core.Job>, token: str) -> Option<core.Job> needs { World } fails { Trouble } {
+pub fn job_had_by(from: engine.Source, runner: str, maybe: Vec<core.Job>) -> Option<core.Job> needs { engine.World } fails { engine.Trouble } {
+    let (repo, token) = (from.repo.name.clone(), from.token.clone())
     for m in maybe {
-        let j = understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/${m.id}", "", token)?)?
-        if (j.runner_name ?? "") == runner { return .Some(job_of(repo, j)) }
+        let j = understand<GhJob>(call("GET", "/repos/$repo/actions/jobs/${core.job_number(m.id)}", "", token)?)?
+        if (j.runner_name ?? "") == runner { return .Some(job_of(from.repo, j)) }
     }
-    for r in understand<GhRuns>(github("GET", "/repos/$repo/actions/runs?per_page=10", "", token)?)?.workflow_runs {
-        for j in understand<GhJobs>(github("GET", "/repos/$repo/actions/runs/${r.id}/jobs?per_page=100", "", token)?)?.jobs {
-            if (j.runner_name ?? "") == runner { return .Some(job_of(repo, j)) }
+    for r in understand<GhRuns>(call("GET", "/repos/$repo/actions/runs?per_page=10", "", token)?)?.workflow_runs {
+        for j in understand<GhJobs>(call("GET", "/repos/$repo/actions/runs/${r.id}/jobs?per_page=100", "", token)?)?.jobs {
+            if (j.runner_name ?? "") == runner { return .Some(job_of(from.repo, j)) }
         }
     }
     .None
 }
 
-fn job_now(repo: str, id: u64, token: str) -> core.Job needs { World } fails { Trouble } {
-    job_of(repo, understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?)
+pub fn job_now(from: engine.Source, id: u64) -> core.Job needs { engine.World } fails { engine.Trouble } {
+    job_of(from.repo, understand<GhJob>(call("GET", "/repos/${from.repo.name}/actions/jobs/${core.job_number(id)}", "", from.token)?)?)
 }
 
 /// Whether the job passed and ran merged code, by GitHub's word and not the machine's.
-fn passed_on_main(repo: str, id: u64, token: str) -> bool needs { World } fails { Trouble } {
-    let j = understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?
+pub fn passed_on_main(from: engine.Source, job: u64) -> bool needs { engine.World } fails { engine.Trouble } {
+    let (repo, id, token) = (from.repo.name.clone(), core.job_number(job), from.token.clone())
+    let j = understand<GhJob>(call("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?
     // The runner can be gone a moment before GitHub says how its job ended.
     for _ in 0..5 {
         if j.status == "completed" { break }
         std.sys.Clock.sleep(std.time.seconds(1))
-        j = understand<GhJob>(github("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?
+        j = understand<GhJob>(call("GET", "/repos/$repo/actions/jobs/$id", "", token)?)?
     }
     if (j.conclusion ?? "") != "success" { return false }
-    let r = understand<GhRun>(github("GET", "/repos/$repo/actions/runs/${j.run_id}", "", token)?)?
-    let main = understand<GhMain>(github("GET", "/repos/$repo", "", token)?)?.default_branch
+    let r = understand<GhRun>(call("GET", "/repos/$repo/actions/runs/${j.run_id}", "", token)?)?
+    let main = understand<GhMain>(call("GET", "/repos/$repo", "", token)?)?.default_branch
     core.may_keep(r.event, r.head_branch ?? "", main)
 }
 
 /// Saves a finished job's whole log, without the time before each line. GitHub answers with another address to read it from.
-fn save_log(repo: str, id: u64, token: str) needs { World } {
-    let path = log_path("job-$id")
-    let args: Vec<str> = ["-fsSL", "-m", "60", "--config", "-", "-o", "$path.new", "${api()}/repos/$repo/actions/jobs/$id/logs"]
+pub fn save_log(from: engine.Source, job: u64) needs { engine.World } {
+    let path = engine.log_path("job-$job")
+    let args: Vec<str> = ["-fsSL", "-m", "60", "--config", "-", "-o", "$path.new", "${api()}/repos/${from.repo.name}/actions/jobs/${core.job_number(job)}/logs"]
     try {
-        let _ = run_secret("/usr/bin/curl", args, "header = \"Authorization: Bearer $token\"\n", 70)?
-        let _ = run("/bin/sh", ["-c", "sed -E 's/^[0-9-]+T[0-9:.]+Z //' \"$$0.new\" > \"$$0\"; rm -f \"$$0.new\"", path])?
-    } catch { Trouble { .. } => () }
+        let _ = engine.run_secret("/usr/bin/curl", args, sign(from.token), 70)?
+        let _ = engine.run("/bin/sh", ["-c", "sed -E 's/^[0-9-]+T[0-9:.]+Z //' \"$$0.new\" > \"$$0\"; rm -f \"$$0.new\"", path])?
+    } catch { engine.Trouble { .. } => () }
 }
 
-fn register(repo: str, name: str, token: str) -> GhJit needs { World } fails { Trouble } {
+pub fn sign_up(from: engine.Source, name: str) -> engine.Ticket needs { engine.World } fails { engine.Trouble } {
     let body = "{\"name\":\"$name\",\"runner_group_id\":1,\"labels\":[\"self-hosted\",\"linux\",\"arm64\",\"${core.LABEL}\"],\"work_folder\":\"_work\"}"
-    understand<GhJit>(github("POST", "/repos/$repo/actions/runners/generate-jitconfig", body, token)?)?
+    let new = understand<GhJit>(call("POST", "/repos/${from.repo.name}/actions/runners/generate-jitconfig", body, from.token)?)?
+    engine.Ticket { id: new.runner.id, secret: new.encoded_jit_config }
 }
 
 /// Fails when GitHub has just given the runner a job, which is how a retiring runner is kept.
-fn unregister(repo: str, id: u64, token: str) needs { World } fails { Trouble } {
-    if id > 0 { let _ = github("DELETE", "/repos/$repo/actions/runners/$id", "", token)? }
+pub fn sign_off(from: engine.Source, id: u64) needs { engine.World } fails { engine.Trouble } {
+    if id > 0 { let _ = call("DELETE", "/repos/${from.repo.name}/actions/runners/$id", "", from.token)? }
+}
+
+/// The newest release of a public repository. It needs no token.
+pub fn newest_release(from: str, repo: str) -> GhRelease needs { engine.World } fails { engine.Trouble } {
+    understand<GhRelease>(engine.run("/usr/bin/curl", ["-fsSL", "-m", "15", "$from/repos/$repo/releases/latest"])?)?
 }
 
 /// The newest runner and the SHA-256 GitHub published for it.
-fn newest_runner() -> (str, str) needs { World } fails { Trouble } {
+pub fn newest_runner() -> (str, str) needs { engine.World } fails { engine.Trouble } {
     let r = newest_release("https://api.github.com", "actions/runner")?
     let version = r.tag_name.replace("v", "")
     for a in r.assets {
         if a.name == "actions-runner-linux-arm64-$version.tar.gz" { return (version, (a.digest ?? "").replace("sha256:", "")) }
     }
-    fail trouble("GitHub has no runner for this Mac's processor")
+    fail engine.trouble("GitHub has no runner for this Mac's processor")
 }

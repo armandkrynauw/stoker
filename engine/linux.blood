@@ -1,0 +1,31 @@
+/// A Linux machine for each job, copied from its repository's image.
+namespace engine.linux
+
+pub fn launch(name: str, slot: u64, repo: core.Repo) -> i64 needs { engine.World } fails { engine.Trouble } {
+    engine.launch_machine(name, engine.disks_dir(repo.id), slot, repo.cpus, repo.memory_gb, false, repo.id)?
+}
+
+pub fn light(name: str, t: engine.Ticket) needs { engine.World } fails { engine.Trouble } {
+    engine.await_machine(name)?
+    let _ = engine.inside(name, engine.LIGHT, ["${engine.now()}"], t.secret, 60)?
+}
+
+pub fn look_at(name: str) -> Option<engine.Look> needs { engine.World } {
+    let lines = (engine.inside(name, "${engine.PROBE}${engine.LOAD}${engine.TAKEN}", ["${engine.now()}"], "", 5) ?? "").lines()
+    if lines.len() < 3 { return .None }
+    .Some(engine.Look { ended: lines[0] == "inactive" || lines[0] == "failed", taken: lines.len() > 3, use: read_use(lines[1], lines[2]) })
+}
+
+pub fn use_of(name: str) -> Option<engine.Use> needs { engine.World } {
+    let lines = (engine.inside(name, engine.LOAD, [], "", 2) ?? "").lines()
+    if lines.len() == 2 { .Some(read_use(lines[0], lines[1])) } else { .None }
+}
+
+/// The two lines of `LOAD`.
+fn read_use(cpu: str, memory: str) -> engine.Use { engine.Use { cpu_usec: std.num.parse_u64(cpu) ?? 0, memory_kb: std.num.parse_u64(memory) ?? 0 } }
+
+pub fn heard(name: str) -> str needs { engine.World } { engine.inside(name, engine.LISTEN, [], "", 10) ?? "" }
+
+pub fn runner_log(name: str) -> str needs { engine.World } { engine.inside(name, "journalctl -u stoker-runner --no-pager -o cat", [], "") ?? "" }
+
+pub fn cancel(name: str) needs { engine.World } { let _ = engine.inside(name, "systemctl stop --no-block stoker-runner", [], "") ?? "" }

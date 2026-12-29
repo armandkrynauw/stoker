@@ -26,6 +26,11 @@ pub fn prepare_database() needs { World, Kept } fails { Trouble } {
     }
 }
 
+/// What the owner chose, for a process that needs nothing else of the database.
+fn saved_config() -> core.Config needs { World } fails { Trouble } {
+    try { provide { sql.sqlite.Open(database_path(), .{}) } { store.config()? } } catch { e => fail trouble(database_trouble(e)) }
+}
+
 /// Until version 0.2 every sign in a repository's name became a hyphen, so two repositories could share their files.
 fn take_old_names() needs { World, Kept } fails { sql.Error } {
     for r in store.config()?.repos {

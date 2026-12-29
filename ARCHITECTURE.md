@@ -15,6 +15,19 @@ Each package may only use the ones above it, and the compiler checks this.
 
 `tests/` holds the stand-in for GitHub and the test of the updater, `scripts/` what builds, checks, installs and releases, and `assets/` the icon.
 
+## Services and places
+
+The helper's loop doesn't know that GitHub or Linux exist. It asks two files in `engine`, and each passes the question on to one driver:
+
+| File | What it stands for | Drivers |
+| --- | --- | --- |
+| `forge.blood` | A service that jobs come from: which jobs wait, signing a runner up and off, and how a job ended | `github.blood` |
+| `sandbox.blood` | A place that a job runs in: starting it, looking at it, cancelling its job, and deleting it with everything in it | `linux.blood` |
+
+A driver is a namespace with the functions that its file matches on. To add one, write that namespace, add its name to `core.Service` or `core.Place`, and the compiler lists every question that it still has to answer.
+
+A repository has an `id` that never changes and a `name` to show, because a project can be renamed. Its `connection` says which service it comes from, and each connection has its own token in the Keychain. Two services can give different jobs the same number, so `core.job_id` puts the connection in front of the number.
+
 ## How the processes talk
 
 The window, the menu bar and the helper only share files in `~/Library/Application Support/Stoker`.
@@ -53,7 +66,7 @@ The helper asks GitHub for the newest release once an hour. It downloads a later
 1. The helper asks GitHub which jobs wait for the `stoker` label.
 2. `core.plan` answers which runners to start and which to let go.
 3. The engine copies the repository's image, which takes no space until something is written, and starts a machine from the copy.
-4. A process of its own registers the machine with GitHub for one job and starts the runner in it, so the helper never waits for a machine to boot.
+4. A process of its own (`light`) registers the machine with GitHub for one job and starts the runner in it, so the helper never waits for a machine to boot.
 5. The runner says that it has a job, and GitHub says which one. While it runs, the helper reads its CPU, memory and log.
 6. When the runner ends, the machine is deleted and the next one starts. Only then does the helper ask how the job ended and save its log.
 
