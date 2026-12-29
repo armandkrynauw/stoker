@@ -61,7 +61,7 @@ An operation that a driver lacks fails with a typed `Unsupported`. One set of te
 It works. I ran GitLab 19.7 in a throwaway machine, with a private project inside nested groups.
 
 - Each job gets a runner of its own, through `gitlab-runner run-single --max-builds 1`. GitLab puts its custom executor, the other way to do this, in maintenance mode.
-- A plain job, a job with `image:` and a Redis service, and a failing job with artifacts all behaved. They took 16 to 20 seconds.
+- A plain job, a job with `image:` and a Redis service, and a failing job with artifacts all behaved. The first two took 20 and 16 seconds.
 - A token with `read_api` and `create_runner` can list the jobs and create the runners.
 - **Not tested:** deleting the runner afterwards. GitLab's documentation says that the runner's own token is enough. This is the first thing to prove when we build the driver, because every job would otherwise leave a runner behind.
 
@@ -151,7 +151,7 @@ Not built now. These are the parts that need macOS today:
 - `Host` has only what the helper calls. Everything only the window needs stays in `app`, so the helper works without a screen.
 - A Linux user would get a server without a window. That needs a small command line: connect, add a project, status, and logs. It would write the same database as the window.
 - A sandbox reports its processor, so nothing outside a driver assumes ARM64.
-- `core` and `store` already pass `blood check` on Linux, and all 23 tests of `core` pass there. A CI job for them is cheap and keeps it so.
+- `core` and `store` already pass `blood check` on ARM64 Linux, and all 23 tests of `core` pass there. The database tests need Clang and have not run there, and nothing has run on x86-64. A CI job for them is cheap and keeps it so.
 
 ## Order of work
 
