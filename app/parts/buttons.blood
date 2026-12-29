@@ -46,7 +46,7 @@ fn stepper(m: Model, what: Limit, repo: str, unit: str, name: str, p: Pal, mut v
 }
 
 fn switch_mark(on: bool, p: Pal, mut v: ui.View<Msg>) {
-    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { p.accent } else { p.hover }), pad: ui.Insets.all(2.0), transition: .Curve(ui.motion.SNAP.enter) })
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { p.accent } else { p.hover }), pad: ui.Insets.all(2.0), transition: .Curve(motion.SNAP.enter) })
     v.row("track", ui.Box { style: track, w: .Fixed(38.0), h: .Fixed(22.0) }) { mut v =>
         if on { v.space() }
         v.rect("thumb", ui.Box { style: v.style(ui.Style { corners: .Capsule, bg: .Some(if on { p.on_accent } else { p.text }) }), w: .Fixed(18.0), h: .Fixed(18.0) })
