@@ -138,14 +138,14 @@ pub const RUNS_ON: str = "runs-on: ${core.LABEL}"
 pub fn Limit.bounds(l: Limit) -> (u64, u64) { match l { .Max => (1, 20), .Ready => (0, 4), .Cpus => (1, 8), .Memory => (2, 16) } }
 
 pub fn Limit.read(l: Limit, c: core.Config, repo: str) -> u64 {
-    let r = c.find(repo) ?? core.Repo { name: "" }
+    let r = c.find(repo) ?? core.on_github("")
     match l { .Max => c.max, .Ready => r.ready, .Cpus => r.cpus, .Memory => r.memory_gb }
 }
 
 fn write_limit(l: Limit, mut c: core.Config, repo: str, n: u64) {
     if l == .Max { c.max = n; return }
     for r in mut c.repos {
-        if r.name != repo { continue }
+        if r.id != repo { continue }
         match l { .Ready => r.ready = n, .Cpus => r.cpus = n, .Memory => r.memory_gb = n, .Max => () }
     }
 }
@@ -295,13 +295,13 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Fold { run, open } => { m.folds.retain { f => f.0 != run }; m.folds.push((move run, open)) }
         .Search(words) => m.search = move words
         .Add(repo) => {
-            if !m.cfg.has(repo) { m.cfg.repos.push(core.Repo { name: repo.clone() }); m.todo.push(.Save) }
+            if !m.cfg.has(repo) { m.cfg.repos.push(core.on_github(repo)); m.todo.push(.Save) }
             m.search = ""
             m.page = .Setup(move repo)
         }
         .Remove(repo) => {
             if sure != repo { m.sure = move repo; return }
-            m.cfg.repos.retain { r => r.name != repo }
+            m.cfg.repos.retain { r => r.id != repo }
             m.page = m.home()
             m.todo.push(.Save)
         }

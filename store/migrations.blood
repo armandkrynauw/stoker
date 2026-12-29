@@ -1,7 +1,7 @@
 /// The database's shape, one version at a time. A released version never changes: add the next one instead.
 namespace store
 
-const MIGRATIONS: [sql.Migration; 3] = [
+const MIGRATIONS: [sql.Migration; 4] = [
     sql.Migration { version: 1, name: "settings, repositories and jobs", up: r#"
         create table settings (
             id integer primary key check (id = 1),
@@ -52,9 +52,33 @@ const MIGRATIONS: [sql.Migration; 3] = [
     "# },
     sql.Migration { version: 2, name: "the menu bar", up: "alter table settings add column menu_bar integer not null default 1;" },
     sql.Migration { version: 3, name: "the processors of a job's runner", up: "alter table jobs add column cpus integer not null default 0;" },
+    sql.Migration { version: 4, name: "connections, and ids that stay", up: r#"
+        create table connections (
+            id integer primary key,
+            service text not null,
+            server text not null
+        );
+        insert into connections (id, service, server) values (1, 'github', 'https://github.com');
+        create table projects (
+            id text primary key,
+            connection integer not null references connections (id),
+            number integer not null,
+            name text not null,
+            place integer not null,
+            ready integer not null,
+            cpus integer not null,
+            memory_gb integer not null
+        );
+        insert into projects select name, 1, 0, name, place, ready, cpus, memory_gb from repositories;
+        drop table repositories;
+        alter table jobs add column repository_name text not null default '';
+        alter table jobs add column run text not null default '';
+        update jobs set repository_name = repository, run = case when instr(url, '/job/') > 0 then substr(url, 1, instr(url, '/job/') - 1) else '' end;
+        create index jobs_by_run on jobs (run);
+    "# },
 ]
 
-pub const NEWEST: i64 = 3
+pub const NEWEST: i64 = 4
 
 /// The version of the open database, or 0 for an empty one.
 pub fn version() -> i64 needs { sql.Db } fails { sql.Error } {

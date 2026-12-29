@@ -23,7 +23,7 @@ To try the helper against the fake GitHub, give it a folder of its own:
 export STOKER_HOME=/tmp/stoker STOKER_API=http://localhost:4777 STOKER_TOKEN=good
 mkdir -p $STOKER_HOME/setup && cp tests/runner.sh $STOKER_HOME/setup/test--demo.sh
 .build/stoker helper & sleep 2
-sqlite3 $STOKER_HOME/stoker.db "insert into repositories values ('test/demo', 0, 1, 2, 4)"
+sqlite3 $STOKER_HOME/stoker.db "insert into projects values ('test/demo', 1, 0, 'test/demo', 0, 1, 2, 4)"
 ```
 
 CI runs on GitHub's own Macs. Never move it to a Stoker runner: this repository is public, so a pull request could run code on somebody's Mac.

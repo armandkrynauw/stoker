@@ -22,7 +22,7 @@ fn outcome_word(o: core.Outcome) -> str {
 }
 
 /// Where a job comes from. The repository is left out where it goes without saying.
-fn place(m: Model, j: core.Job, here: str) -> str { if here.is_empty() && m.cfg.repos.len() > 1 { "${j.branch} in ${core.short(j.repo)}" } else { j.branch.clone() } }
+fn place(m: Model, j: core.Job, here: str) -> str { if here.is_empty() && m.cfg.repos.len() > 1 { "${j.branch} in ${core.short(j.repo_name)}" } else { j.branch.clone() } }
 
 fn took(m: Model, j: core.Job) -> str {
     match j.outcome { .Waiting => "", .Running => core.span(m.now - j.since), _ => core.span(j.took) }

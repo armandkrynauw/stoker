@@ -19,8 +19,12 @@ pub struct Load { pub at: i64, pub cpu: u64, pub memory_mb: u64 }
 @derive(std.Json, Eq)
 pub struct Job {
     pub id: u64
+    /// The id of its repository, and what that was called then.
     pub repo: str
+    pub repo_name: str = ""
     pub name: str
+    /// What all jobs of its run share.
+    pub run: str = ""
     pub workflow: str = ""
     pub branch: str = ""
     pub url: str = ""

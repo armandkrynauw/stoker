@@ -90,8 +90,8 @@ fn sidebar(m: Model, p: Pal, mut v: ui.View<Msg>) {
             v.col("repos", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
                 v.scroll("list", ui.Box { h: .Fill, max_h: m.cfg.repos.len().to_f32() * (NAV_H + 2.0) - 2.0, gap: 2.0 }) { mut v =>
                     for r in m.cfg.repos {
-                        let (note, ink) = match m.st.image(r.name).build { .Building => ("Preparing", p.soft), .Failed => ("Failed", p.red), _ => ("", p.soft) }
-                        go(m, "repo-${r.name}", "shippingbox", core.short(r.name), .Repo(r.name.clone()), note, ink, p, mut v)
+                        let (note, ink) = match m.st.image(r.id).build { .Building => ("Preparing", p.soft), .Failed => ("Failed", p.red), _ => ("", p.soft) }
+                        go(m, "repo-${r.id}", "shippingbox", core.short(r.name), .Repo(r.id.clone()), note, ink, p, mut v)
                     }
                 }
                 go(m, "add", "plus", "Add repository", .Setup(""), "", p.soft, p, mut v)

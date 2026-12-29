@@ -126,7 +126,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     for o in take_orders() { obey(o, mut s, mut m) }
     if !s.version.is_empty() && now() - s.update.at > LOOK_SECONDS { s.update = look_for_update(s.update) }
     s.images = []
-    for r in c.repos { s.images.push(image_of(r.name, mut m)) }
+    for r in c.repos { s.images.push(image_of(r.id, mut m)) }
     drop_disks(c)
     if t.is_empty() {
         s.waiting = []
@@ -149,7 +149,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     let ready = startable(s, m)
     // Nothing holds back work that nobody asks for.
     s.hold = if ready.is_empty() && !c.repos.any({ r => r.ready > 0 }) { "" } else { hold_reason(c) }
-    if s.hold == LOW_DISK { for r in c.repos { std.sys.Fs.remove(kept_path(r.name)) ?? () } }
+    if s.hold == LOW_DISK { for r in c.repos { std.sys.Fs.remove(kept_path(r.id)) ?? () } }
     for step in core.plan(c, s.runners, ready, s.hold.is_empty(), now()) {
         match step {
             .Start { repo } => if built(s, repo) && !rests(m, repo) { if c.find(repo) is .Some(r) { start(r, mut s, mut m) } }
@@ -169,7 +169,7 @@ fn learn(c: core.Config, mut s: core.State, t: str) needs { World } fails { Trou
     s.reachable = repos_reached(t)?
     s.token_ends = token_ends(t)
     s.workflows = []
-    for r in c.repos { for w in workflows(r.name, t) ?? [] { s.workflows.push(w.clone()) } }
+    for r in c.repos { for w in workflows(r.id, t) ?? [] { s.workflows.push(w.clone()) } }
     // GitHub's answers about runs that are long over.
     let _ = run("/usr/bin/find", ["${home()}/cache", "-maxdepth", "1", "-type", "f", "-mtime", "+1", "-delete"]) ?? ""
     s.downloads_mb = size_mb("${home()}/cache") + size_mb("${home()}/base") + size_mb("${home()}/kept")
@@ -206,7 +206,7 @@ fn image_of(repo: str, mut m: Memory) -> core.Image needs { World } {
 /// Frees the space of repositories that were removed. Their setup scripts stay.
 fn drop_disks(c: core.Config) needs { World } {
     let wanted: Vec<str> = []
-    for r in c.repos { wanted.push(core.slug(r.name)) }
+    for r in c.repos { wanted.push(core.slug(r.id)) }
     for e in std.sys.Fs.list("${home()}/kept") ?? [] { if !wanted.contains(e.name) { std.sys.Fs.remove("${home()}/kept/${e.name}") ?? () } }
     for e in std.sys.Fs.list("${home()}/disks") ?? [] {
         if wanted.contains(e.name) { continue }
@@ -259,11 +259,11 @@ fn reconcile(mut s: core.State, mut m: Memory, t: str) needs { World } {
 fn watch(c: core.Config, mut s: core.State, mut m: Memory, t: str) needs { World, std.tasks.Tasks } {
     let waiting: Vec<core.Job> = []
     for r in c.repos {
-        let open = try { jobs_open(r.name, t)? } catch {
+        let open = try { jobs_open(r.id, t)? } catch {
             Trouble { said } => {
                 s.problem = "Could not read ${r.name}. $said"
-                rest(mut m, r.name, 20)
-                for j in s.waiting { if j.repo == r.name { waiting.push(j.clone()) } }
+                rest(mut m, r.id, 20)
+                for j in s.waiting { if j.repo == r.id { waiting.push(j.clone()) } }
                 []
             }
         }
@@ -274,7 +274,7 @@ fn watch(c: core.Config, mut s: core.State, mut m: Memory, t: str) needs { World
             for r in mut s.runners {
                 if r.name != o.runner { continue }
                 if r.job is .Some(had) {
-                    let next = core.Job { steps: j.steps.clone(), ..had.clone() }
+                    let next = core.Job { steps: j.steps.clone(), repo_name: j.repo_name.clone(), run: j.run.clone(), ..had.clone() }
                     r.job = .Some(move next)
                     continue
                 }
@@ -388,10 +388,10 @@ fn start(repo: core.Repo, mut s: core.State, mut m: Memory) needs { World } {
     let slot = core.free_slot(s.runners)
     let name = "$RUNS${std.sys.Clock.wall().ns / 1_000_000 % 100_000_000}$slot"
     try {
-        let kept = launch_machine(name, disks_dir(repo.name), slot, repo.cpus, repo.memory_gb, false, repo.name)?
-        let _ = run("/bin/sh", ["-c", "nohup \"$$0\" light \"$$1\" \"$$2\" >/dev/null 2>&1 &", self_path(), name.clone(), repo.name.clone()])?
-        s.runners.push(core.Runner { name, repo: repo.name.clone(), slot, since: now(), cpus: repo.cpus, memory_gb: repo.memory_gb, kept })
-    } catch { Trouble { said } => { delete_machine(name); not_started(mut m, repo.name, said) } }
+        let kept = launch_machine(name, disks_dir(repo.id), slot, repo.cpus, repo.memory_gb, false, repo.id)?
+        let _ = run("/bin/sh", ["-c", "nohup \"$$0\" light \"$$1\" \"$$2\" >/dev/null 2>&1 &", self_path(), name.clone(), repo.id.clone()])?
+        s.runners.push(core.Runner { name, repo: repo.id.clone(), slot, since: now(), cpus: repo.cpus, memory_gb: repo.memory_gb, kept })
+    } catch { Trouble { said } => { delete_machine(name); not_started(mut m, repo.id, said) } }
 }
 
 fn not_started(mut m: Memory, repo: str, why: str) needs { std.sys.Clock } {

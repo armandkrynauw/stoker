@@ -2,7 +2,7 @@ namespace core
 
 fn runner(name: str, repo: str, phase: Phase, since: i64 = 0) -> Runner { Runner { name: name.clone(), repo: repo.clone(), phase, since } }
 fn job(id: u64, repo: str) -> Job { Job { id, repo: repo.clone(), name: "test" } }
-fn kept(a: u64, b: u64) -> Vec<Repo> { [Repo { name: "a/a", ready: a }, Repo { name: "b/b", ready: b }] }
+fn kept(a: u64, b: u64) -> Vec<Repo> { [Repo { ready: a, ..on_github("a/a") }, Repo { ready: b, ..on_github("b/b") }] }
 fn config() -> Config { Config { repos: kept(1, 1) } }
 
 test "no machine runs while no job waits" {
@@ -229,9 +229,9 @@ test "a job's looks stay few and evenly spread, and none of the highest is lost"
 
 test "jobs of one run stay together, in the order they came" {
     let at = "https://github.com/a/a/actions/runs"
-    let a = Job { url: "$at/1/job/10", outcome: .Passed, since: 100, took: 20, ..job(10, "a/a") }
-    let b = Job { url: "$at/2/job/11", outcome: .Passed, since: 101, took: 5, ..job(11, "a/a") }
-    let c = Job { url: "$at/1/job/12", outcome: .Failed, since: 110, took: 30, ..job(12, "a/a") }
+    let a = Job { run: "$at/1", outcome: .Passed, since: 100, took: 20, ..job(10, "a/a") }
+    let b = Job { run: "$at/2", outcome: .Passed, since: 101, took: 5, ..job(11, "a/a") }
+    let c = Job { run: "$at/1", outcome: .Failed, since: 110, took: 30, ..job(12, "a/a") }
     let all = runs([a.clone(), b.clone(), c.clone(), job(13, "a/a"), job(14, "a/a")])
     assert [r.jobs.len() for r in all] == [2, 1, 1, 1]
     assert all[0].jobs == [a.clone(), c.clone()]
@@ -244,4 +244,10 @@ test "jobs of one run stay together, in the order they came" {
 
 test "a share of the processors reads as a number of them" {
     assert cores(92, 2) == "1.8" && cores(100, 4) == "4.0" && cores(19, 12) == "2.3" && cores(0, 8) == "0.0"
+}
+
+test "jobs of two services never share an id, and GitHub's stay as they were" {
+    assert job_id(GITHUB, 74_512_345_678) == 74_512_345_678
+    assert job_id(2, 7) != job_id(3, 7) && job_id(2, 7) != job_id(GITHUB, 7)
+    assert job_number(job_id(9, 74_512_345_678)) == 74_512_345_678
 }

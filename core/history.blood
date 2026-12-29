@@ -6,6 +6,7 @@ namespace core
 pub struct Past {
     pub id: u64
     pub repo: str
+    pub repo_name: str = ""
     pub name: str
     pub outcome: Outcome
     /// Seconds since 1970 when it started, how long it waited for a runner, and how long it ran.
@@ -19,7 +20,7 @@ pub struct Past {
 pub fn past_of(j: Job) -> Past {
     let memory_mb: u64 = 0
     for l in j.load { memory_mb = std.num.max(memory_mb, l.memory_mb) }
-    Past { id: j.id, repo: j.repo.clone(), name: j.name.clone(), outcome: j.outcome, at: j.since, waited: j.waited, took: j.took, memory_mb }
+    Past { id: j.id, repo: j.repo.clone(), repo_name: j.repo_name.clone(), name: j.name.clone(), outcome: j.outcome, at: j.since, waited: j.waited, took: j.took, memory_mb }
 }
 
 @derive(Eq, Copy)
@@ -48,6 +49,7 @@ pub fn by_day(past: Vec<Past>, from: i64, count: u64) -> Vec<Day> {
 @derive(Eq)
 pub struct Usual {
     pub repo: str
+    pub repo_name: str
     pub name: str
     pub runs: u64 = 0
     pub failed_percent: u64 = 0
@@ -72,7 +74,7 @@ pub fn usual(runs: Vec<Past>) -> Usual {
     for p in ended { if p.outcome == .Failed { failed += 1 } }
     for p in runs { memory_mb = std.num.max(memory_mb, p.memory_mb) }
     Usual {
-        repo: runs[0].repo.clone(), name: runs[0].name.clone(), runs: runs.len(), memory_mb
+        repo: runs[0].repo.clone(), repo_name: runs[0].repo_name.clone(), name: runs[0].name.clone(), runs: runs.len(), memory_mb
         failed_percent: if ended.is_empty() { 0 } else { (failed * 100 + ended.len() / 2) / ended.len() }
         took: middle([p.took for p in ended]), waited: middle([p.waited for p in runs])
     }

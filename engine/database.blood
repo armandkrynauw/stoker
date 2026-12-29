@@ -29,9 +29,9 @@ pub fn prepare_database() needs { World, Kept } fails { Trouble } {
 /// Until version 0.2 every sign in a repository's name became a hyphen, so two repositories could share their files.
 fn take_old_names() needs { World, Kept } fails { sql.Error } {
     for r in store.config()?.repos {
-        let old = r.name.lower()
+        let old = r.id.lower()
         for sign in ["/", ".", "_"] { old = old.replace(sign, "-") }
-        let new = core.slug(r.name)
+        let new = core.slug(r.id)
         for (folder, end) in [("disks", ""), ("images", ".json"), ("setup", ".sh"), ("kept", "")] {
             let to = "${home()}/$folder/$new$end"
             if !(std.sys.Fs.exists(to) ?? true) { let _ = run("/bin/mv", ["-n", "${home()}/$folder/$old$end", to]) ?? "" }

@@ -93,7 +93,7 @@ fn job_table(m: Model, all: Vec<core.Usual>, p: Pal, mut v: ui.View<Msg>) {
         for i in 0..std.num.min(all.len(), 30) {
             let u = all[i]
             v.row_ix(i, ui.Box { h: .Hug, min_h: 36.0, gap: APART, align: .Center, pad: ui.Insets.xy(16.0, 8.0) }) { mut v =>
-                whole(mut v, "n", if m.cfg.repos.len() > 1 { "${u.name} in ${core.short(u.repo)}" } else { u.name.clone() }, 13.0, MED, p.text)
+                whole(mut v, "n", if m.cfg.repos.len() > 1 { "${u.name} in ${core.short(u.repo_name)}" } else { u.name.clone() }, 13.0, MED, p.text)
                 right(mut v, "runs", "${u.runs}", SHARE_W, p.text)
                 right(mut v, "failed", "${u.failed_percent}%", SHARE_W, p.text)
                 right(mut v, "took", core.span(u.took), TIME_W, p.text)

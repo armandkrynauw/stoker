@@ -1,28 +1,28 @@
 /// One repository: the image its runners start from, what each runner gets, and its jobs.
 namespace stoker
 
-fn repo_page(m: Model, name: str, p: Pal, mut v: ui.View<Msg>) {
-    frame(mut v, "repo", core.short(name), .None, p, { mut v => press(mut v, "open", "Open on GitHub", p, .Visit("https://github.com/$name")) }) { mut v =>
-        image_card(m, name, "Runner image", p, mut v)
+fn repo_page(m: Model, id: str, p: Pal, mut v: ui.View<Msg>) {
+    frame(mut v, "repo", core.short(m.cfg.name(id)), .None, p, { mut v => press(mut v, "open", "Open on GitHub", p, .Visit("https://github.com/${m.cfg.name(id)}")) }) { mut v =>
+        image_card(m, id, "Runner image", p, mut v)
         section(mut v, "size", "Each runner", p) { mut v =>
-            setting(mut v, "cpus", "CPUs", "", p) { mut v => stepper(m, .Cpus, name, "", "CPUs", p, mut v) }
+            setting(mut v, "cpus", "CPUs", "", p) { mut v => stepper(m, .Cpus, id, "", "CPUs", p, mut v) }
             rule(mut v, "a", p)
-            setting(mut v, "memory", "Memory", "", p) { mut v => stepper(m, .Memory, name, " GB", "Memory", p, mut v) }
+            setting(mut v, "memory", "Memory", "", p) { mut v => stepper(m, .Memory, id, " GB", "Memory", p, mut v) }
             rule(mut v, "b", p)
-            setting(mut v, "ready", "Kept ready", "Jobs then start a few seconds sooner. Each one takes about 0.4 GB of memory while it waits.", p) { mut v => stepper(m, .Ready, name, "", "Kept ready", p, mut v) }
+            setting(mut v, "ready", "Kept ready", "Jobs then start a few seconds sooner. Each one takes about 0.4 GB of memory while it waits.", p) { mut v => stepper(m, .Ready, id, "", "Kept ready", p, mut v) }
         }
         if m.listed() is .Some(jobs) {
-            if jobs.is_empty() { send_card(m, name, "Send it a job", p, mut v) }
+            if jobs.is_empty() { send_card(m, id, "Send it a job", p, mut v) }
             else {
                 v.col("recent", ui.Box { gap: 10.0 }) { mut v =>
                     say(mut v, "h", "Jobs", 13.0, SEMI, p.text)
-                    job_list(m, first(jobs, 8), name, p, mut v)
+                    job_list(m, first(jobs, 8), id, p, mut v)
                 }
             }
         }
         v.row("end", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-            press_in(mut v, "remove", if m.sure == name { "Remove it now?" } else { "Remove repository" }, p.red, p, .Remove(name.clone()))
-            if m.sure == name { say(mut v, "what", "Its image is deleted. The setup script stays.", 12.5, REG, p.soft) }
+            press_in(mut v, "remove", if m.sure == id { "Remove it now?" } else { "Remove repository" }, p.red, p, .Remove(id.clone()))
+            if m.sure == id { say(mut v, "what", "Its image is deleted. The setup script stays.", 12.5, REG, p.soft) }
         }
     }
 }
@@ -87,7 +87,7 @@ fn send_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
         for w in m.st.workflows {
             if w.repo != repo { continue }
             rule(mut v, "r-${w.path}", p)
-            setting(mut v, w.path, w.name, w.path, p) { mut v => press(mut v, "edit", "Edit on GitHub", p, .Visit("https://github.com/$repo/edit/HEAD/${w.path}")) }
+            setting(mut v, w.path, w.name, w.path, p) { mut v => press(mut v, "edit", "Edit on GitHub", p, .Visit("https://github.com/${m.cfg.name(repo)}/edit/HEAD/${w.path}")) }
         }
     }
 }
