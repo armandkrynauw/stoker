@@ -129,9 +129,9 @@ fn sample(args: Vec<str>) -> Model {
     if args.contains("note") { m.note = "Your change was not saved. The database is in use by another program." }
     m.st.beat = at
     m.st.token = !args.contains("connect")
-    m.st.token_ends = at + 81 * 86400
+    m.st.accounts = [core.Account { connection: core.GITHUB, token: true, ends: at + 81 * 86400 }]
     m.st.downloads_mb = 1240
-    m.st.reachable = [SHOP, DEPOT, "acme/marketing-site", "acme/design-tokens", "acme/mobile", "acme/docs", "acme/infrastructure", "acme/billing", "acme/search", "acme/playground"]
+    m.st.reachable = [core.Reach { name: n.clone() } for n in [SHOP, DEPOT, "acme/marketing-site", "acme/design-tokens", "acme/mobile", "acme/docs", "acme/infrastructure", "acme/billing", "acme/search", "acme/playground"]]
     m.st.workflows = [core.Workflow { repo: SHOP, name: "CI", path: ".github/workflows/ci.yml" }, core.Workflow { repo: SHOP, name: "Nightly browser tests", path: ".github/workflows/nightly.yml" }]
     let build: core.Build = if args.contains("broken") { .Failed } else if args.contains("building") || args.contains("prepare") { .Building } else { .Ready }
     m.st.images = [

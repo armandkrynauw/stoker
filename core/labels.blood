@@ -31,5 +31,5 @@ pub fn short(repo: str) -> str {
     parts[parts.len() - 1].clone()
 }
 
-/// Whether what somebody copied looks like a GitHub token.
-pub fn is_token(s: str) -> bool { s.len() >= 40 && s.len() < 300 && (s.starts_with("github_pat_") || s.starts_with("ghp_")) && !s.contains(" ") && !s.contains("\n") && !s.contains("\"") }
+/// Whether what somebody copied looks like a token of this service. A GitLab server can have a prefix of its own.
+pub fn is_token(s: str, service: Service) -> bool { s.len() < 300 && (if service == .GitHub { s.len() >= 40 && (s.starts_with("github_pat_") || s.starts_with("ghp_")) } else { s.len() >= 20 && !s.starts_with("github_pat_") && !s.starts_with("ghp_") && !s.contains("/") }) && !s.contains("\\") && !s.contains(" ") && !s.contains("\n") && !s.contains("\"") }

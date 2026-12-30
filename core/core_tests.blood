@@ -129,10 +129,13 @@ test "no two repositories share their files" (_seed: u64, a: [u8; 5], b: [u8; 5]
 }
 
 test "only something that looks like a token is kept" {
-    assert is_token("github_pat_0123456789012345678901234567890123456789")
-    assert !is_token("github_pat_short")
-    assert !is_token("github_pat_01234567890123456789\"\nurl = evil 0123456789")
-    assert !is_token("an address that somebody copied before the token was made")
+    assert is_token("github_pat_0123456789012345678901234567890123456789", .GitHub)
+    assert !is_token("github_pat_short", .GitHub)
+    assert !is_token("github_pat_01234567890123456789\"\nurl = evil 0123456789", .GitHub)
+    assert !is_token("an address that somebody copied before the token was made", .GitHub)
+    assert is_token("glpat-0123456789abcdefghij", .GitLab) && is_token("ours-0123456789abcdefghij", .GitLab)
+    assert !is_token("github_pat_0123456789012345678901234567890123456789", .GitLab)
+    assert !is_token("https://gitlab.example.com/acme/shop", .GitLab)
 }
 
 test "times and sizes read naturally" {
@@ -299,4 +302,23 @@ test "a macOS machine gets at least what Xcode needs" {
     assert on_github("a/a").size(.Linux) == (2, 2)
     assert on_github("a/a").size(.Mac) == (4, 8)
     assert Repo { cpus: 8, memory_gb: 16, ..on_github("a/a") }.size(.Mac) == (8, 16)
+}
+
+test "a job runs only where its service can run it" {
+    let shop = on_gitlab(2, 7, "acme/tools/shop")
+    let c = Config { connections: [Connection { id: GITHUB, service: .GitHub, server: "https://github.com" }, Connection { id: 2, service: .GitLab, server: "https://gitlab.com" }], repos: [Repo { ready: 1, macos: true, ..shop.clone() }] }
+    // A Linux machine could not take its jobs, so none stays ready.
+    assert plan(c, [], [], true, 0).is_empty()
+    assert plan(c, [], [Job { place: .Linux, ..job(1, shop.id) }, mac(2, shop.id)], true, 0) == [Move.Start { repo: shop.id.clone(), place: .Mac }]
+    c.repos[0].macos = false
+    assert plan(c, [Runner { place: .Mac, ..runner("x", shop.id, .Ready) }], [], true, 0) == [Move.Retire { name: "x" }]
+}
+
+test "a server's address says its port" {
+    for (server, address) in [("https://gitlab.com", "gitlab.com:443"), ("http://Git.example.com/gitlab", "git.example.com:80"), ("https://git.example.com:8443", "git.example.com:8443")] { assert address_of(server) == address }
+}
+
+test "a server's address is kept in one way, and never one that would send a token in the open" {
+    for (typed, kept) in [("", "https://gitlab.com"), (" GitLab.example.com/ ", "https://gitlab.example.com"), ("https://example.com:8443/gitlab//", "https://example.com:8443/gitlab")] { assert clean_server(typed) == .Some(kept.clone()) }
+    for typed in ["http://gitlab.example.com", "https://", "a b", "x\"y", "https://a@b", "file:///etc"] { assert clean_server(typed) is .None }
 }

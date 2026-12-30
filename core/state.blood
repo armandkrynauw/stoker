@@ -29,6 +29,8 @@ pub struct Job {
     pub branch: str = ""
     pub url: str = ""
     pub outcome: Outcome = .Waiting
+    /// Where it runs.
+    pub place: Place = .Linux
     /// Seconds since 1970; when the job was queued, then when it started.
     pub since: i64 = 0
     pub took: i64 = 0
@@ -39,8 +41,6 @@ pub struct Job {
     /// The memory and virtual processors its runner had, or 0 before it had one.
     pub memory_gb: u64 = 0
     pub cpus: u64 = 0
-    /// Where it runs.
-    pub place: Place = .Linux
 }
 
 /// The kinds of place that a job runs in.
@@ -177,19 +177,39 @@ pub struct Image {
 @derive(std.Json, Eq)
 pub struct Workflow { pub repo: str, pub name: str, pub path: str }
 
+/// A repository that a connection's token reaches.
+@derive(std.Json, Eq)
+pub struct Reach { pub connection: u64 = GITHUB, pub number: u64 = 0, pub name: str }
+
+/// The repository as it would be added now.
+pub fn Reach.repo(r: Reach, c: Config) -> Repo {
+    let new = on_gitlab(r.connection, r.number, r.name)
+    if c.service(new) == .GitLab { new } else { on_github(r.name) }
+}
+
+/// What the helper knows about a connection: whether it has a token, and when that stops working, or 0 when the service did not say.
+@derive(std.Json, Eq, Copy)
+pub struct Account { pub connection: u64, pub token: bool = false, pub ends: i64 = 0 }
+
+/// A runner that its service still has to delete, and when it ended here.
+@derive(std.Json, Eq)
+pub struct Leaving { pub repo: str, pub id: u64, pub since: i64 }
+
 @derive(std.Json, Eq)
 pub struct State {
     /// When the helper last looked, so the window can tell that it stopped.
     pub beat: i64 = 0
+    /// Whether any connection has a token.
     pub token: bool = false
-    /// When the token stops working, or 0 when GitHub did not say.
-    pub token_ends: i64 = 0
-    /// The repositories the token reaches.
-    pub reachable: Vec<str> = []
+    pub accounts: Vec<Account> = []
+    /// The repositories that the tokens reach.
+    pub reachable: Vec<Reach> = []
     pub runners: Vec<Runner> = []
     pub waiting: Vec<Job> = []
     /// Finished jobs whose result GitHub has yet to say.
     pub unsettled: Vec<Job> = []
+    /// Runners that have ended here and that their service has yet to delete.
+    pub leaving: Vec<Leaving> = []
     /// The job that was kept last, so the window knows when to read them again.
     pub kept: u64 = 0
     /// The installed version, or empty for a development copy.
@@ -203,6 +223,11 @@ pub struct State {
     /// Why no runner may start now, or empty.
     pub hold: str = ""
     pub problem: str = ""
+}
+
+pub fn State.account(s: State, connection: u64) -> Account {
+    for a in s.accounts { if a.connection == connection { return a } }
+    Account { connection }
 }
 
 pub fn State.image(s: State, repo: str) -> Image {

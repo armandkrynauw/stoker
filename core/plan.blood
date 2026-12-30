@@ -25,7 +25,7 @@ fn tally(repo: str, place: Place, mut all: Vec<Tally>) -> u64 {
 
 /// How many runners of this kind stay ready. A macOS machine holds too much memory to wait for a job that may not come.
 fn kept_ready(c: Config, repo: str, place: Place) -> u64 {
-    if place == .Linux && c.find(repo) is .Some(r) { r.ready } else { 0 }
+    if place == .Linux && c.allows(repo, place) && c.find(repo) is .Some(r) { r.ready } else { 0 }
 }
 
 /// `room` is false while the Mac should not take on more, such as on battery.

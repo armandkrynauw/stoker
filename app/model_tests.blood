@@ -45,7 +45,7 @@ test "the macOS image outlives its last repository until the owner deletes it" {
 test "choosing a repository leads on to its setup" {
     let m = Model { st: core.State { token: true } }
     assert m.home() == .Setup("")
-    click(mut m, .Add("a/b"))
+    click(mut m, .Add(core.Reach { name: "a/b" }))
     assert m.page == .Setup("a/b") && m.cfg.has("a/b") && m.home() == .Runners
 }
 

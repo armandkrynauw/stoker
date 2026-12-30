@@ -45,6 +45,7 @@ fn keep(name: str, repo: str, version: i64) needs { World } fails { Trouble } {
 
 /// Runs one machine until it shuts down. Arguments: its name, place, CPUs and memory, `first` for a first start,
 /// `mac` for macOS, and `mac-first` for macOS whose disk is kept.
+/// Then the server that a macOS job may reach even on the local network.
 fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, Virtualization, Network } {
     if args.len() < 5 { return 2u8 }
     let first = args[4] == "first"
@@ -62,8 +63,9 @@ fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, std.sy
     let door = try { open_door()? } catch { Trouble { said } => { std.sys.Stdio.eprintln(said); return 1u8 } }
     defer close(move door)
     let port = std.sys.Net.local_port(door) ?? 0
+    let own = if args.len() > 5 { args[5].clone() } else { "" }
     scope {
-        let open = fork { keep_door(door, "") }
+        let open = fork { keep_door(door, own) }
         let ended = Virtualization.host(std.bytes.of_str(folder), std.bytes.of_str(""), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), if args[4] == "mac-first" { 1i32 } else { 0i32 }, port.to_u32())
         std.tasks.Task.cancel(move open)
         ended_well(ended)
@@ -115,8 +117,8 @@ fn launch_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, f
 }
 
 /// Starts the process of a machine whose folder is ready.
-fn run_machine(name: str, place: u64, cpus: u64, memory_gb: u64, kind: str) needs { World } fails { Trouble } {
-    let _ = run("/bin/sh", ["-c", "nohup \"$$@\" > \"$$0/host.log\" 2>&1 &", machine_dir(name), self_path(), "machine", name.clone(), "$place", "$cpus", "$memory_gb", kind.clone()])?
+fn run_machine(name: str, place: u64, cpus: u64, memory_gb: u64, kind: str, own: str = "") needs { World } fails { Trouble } {
+    let _ = run("/bin/sh", ["-c", "nohup \"$$@\" > \"$$0/host.log\" 2>&1 &", machine_dir(name), self_path(), "machine", name.clone(), "$place", "$cpus", "$memory_gb", kind.clone(), own.clone()])?
 }
 
 fn await_machine(name: str, seconds: i64 = 60) needs { World } fails { Trouble } {

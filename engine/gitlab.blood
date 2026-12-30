@@ -1,0 +1,163 @@
+/// GitLab, on gitlab.com or on a server of one's own: calls its API and puts the answers in our words.
+namespace engine.gitlab
+
+/// GitLab's runner, and the SHA-256 that GitLab published for it.
+const RUNNER: str = "19.7.0"
+const RUNNER_SUM: str = "805456f26b95b4ea936ded84688e56abafe882ab25acdaedf7ca7d8b3042c521"
+const RUNNERS: str = "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads"
+
+/// Starts GitLab's runner for one job. It reads its token from here, so the token is in no process list.
+const START: str = r#"
+export CI_SERVER_TOKEN="$SECRET"; unset SECRET
+install -m 755 "$PROGRAM" gitlab-runner; unset PROGRAM
+exec ~/gitlab-runner run-single --max-builds 1 --executor shell --shell bash --builds-dir /opt/stoker/run/work --cache-dir ~/cache
+"#
+
+fn call(from: engine.Source, method: str, path: str, body: str = "") -> str needs { engine.World } fails { engine.Trouble } {
+    let args: Vec<str> = ["-sS", "-m", "15", "--config", "-", "-X", method.clone(), "-w", "\n%{http_code}"]
+    if !body.is_empty() { for a in ["-H", "Content-Type: application/json", "-d", body.clone()] { args.push(a.clone()) } }
+    args.push("${from.server}/api/v4$path")
+    let said = engine.run_secret("/usr/bin/curl", args, sign(from.token), 20)?
+    let cut = said.len() - std.num.min(said.len(), 3)
+    let code = said[cut..].clone()
+    // What should go is gone already.
+    if method == "DELETE" && code == "404" { return "" }
+    if !code.starts_with("2") {
+        fail engine.trouble(if code == "401" { "GitLab refused the token. Replace it in Settings." }
+            else if code == "429" { "GitLab allows no more requests for now. Stoker keeps trying." }
+            else if code == "403" || code == "404" { "The token has no access, or lacks a permission." }
+            else if code == "000" { "GitLab did not answer." }
+            else { "GitLab answered $code" })
+    }
+    said[0..cut].trim()
+}
+
+fn sign(token: str) -> str { "header = \"PRIVATE-TOKEN: $token\"\n" }
+
+fn understand<T: std.Json>(text: str) -> T fails { engine.Trouble } {
+    try { std.json.decode<T>(text)? } catch { std.json.Bad { .. } => fail engine.trouble("GitLab's answer was not understood") }
+}
+
+@derive(std.Json) struct GlProject { id: u64, path_with_namespace: str, default_branch: Option<str> = .None }
+@derive(std.Json) struct GlRunner { id: u64, description: Option<str> = .None }
+@derive(std.Json) struct GlPipeline { id: u64, source: Option<str> = .None, web_url: Option<str> = .None }
+@derive(std.Json) struct GlJob {
+    id: u64, name: str, status: str, stage: str = "", web_url: Option<str> = .None, tag_list: Vec<str> = []
+    created_at: Option<str> = .None, started_at: Option<str> = .None, finished_at: Option<str> = .None, queued_duration: Option<f64> = .None
+    runner: Option<GlRunner> = .None, pipeline: Option<GlPipeline> = .None
+    ref: Option<str> = .None
+}
+@derive(std.Json) struct GlNew { id: u64, token: str }
+@derive(std.Json) struct GlToken { expires_at: Option<str> = .None }
+
+fn outcome_of(status: str) -> core.Outcome {
+    match status { "running" | "canceling" => .Running, "success" => .Passed, "failed" => .Failed, "canceled" | "skipped" => .Cancelled, _ => .Waiting }
+}
+
+fn text(o: Option<str>) -> str { if o is .Some(s) { s.clone() } else { "" } }
+
+fn runner_of(j: GlJob) -> str { if j.runner is .Some(r) { text(r.description) } else { "" } }
+fn source_of(j: GlJob) -> str { if j.pipeline is .Some(p) { text(p.source) } else { "" } }
+
+/// Whether a pipeline that was started by `source` can run merged code. A merge request's cannot.
+fn runs_merged(source: str) -> bool { source == "push" || source == "schedule" || source == "web" }
+
+fn job_of(repo: core.Repo, j: GlJob, place: core.Place) -> core.Job needs { std.sys.Clock } {
+    let outcome = outcome_of(j.status)
+    let (started, ended) = (engine.seconds_of(text(j.started_at)), engine.seconds_of(text(j.finished_at)))
+    let queued = (j.queued_duration ?? 0.0).to_i64()
+    core.Job {
+        id: core.job_id(repo.connection, j.id), repo: repo.id.clone(), repo_name: repo.name.clone(), name: j.name.clone(), workflow: j.stage.clone(), branch: text(j.ref), url: text(j.web_url), outcome, place
+        run: if j.pipeline is .Some(p) { text(p.web_url) } else { "" }
+        // A job of a later stage was made long before it could start.
+        since: if outcome == .Waiting { engine.now() - queued } else { started }
+        took: if started > 0 && ended > started { ended - started } else { 0 }, waited: if outcome == .Waiting { 0 } else { queued }
+    }
+}
+
+/// The jobs that a runner can take now or has taken. Others wait for an earlier stage or for a person.
+pub fn jobs_open(from: engine.Source) -> Vec<engine.Open> needs { engine.World } fails { engine.Trouble } {
+    let found: Vec<engine.Open> = []
+    for n in 1..11 {
+        let page = understand<Vec<GlJob>>(call(from, "GET", "/projects/${from.repo.number}/jobs?scope[]=pending&scope[]=running&per_page=100&page=$n")?)?
+        for j in page {
+            let .Some(place) = core.place_for(j.tag_list) else { continue }
+            found.push(engine.Open { job: job_of(from.repo, j, place), runner: runner_of(j), merged: runs_merged(source_of(j)) })
+        }
+        if page.len() < 100 { break }
+    }
+    found
+}
+
+/// The job that a runner had, among the newest ones. A short one is not among the open jobs any more.
+pub fn job_had_by(from: engine.Source, runner: str) -> Option<core.Job> needs { engine.World } fails { engine.Trouble } {
+    for j in understand<Vec<GlJob>>(call(from, "GET", "/projects/${from.repo.number}/jobs?per_page=100")?)? {
+        if runner_of(j) == runner { return .Some(job_of(from.repo, j, core.place_for(j.tag_list) ?? .Linux)) }
+    }
+    .None
+}
+
+fn one_job(from: engine.Source, id: u64) -> GlJob needs { engine.World } fails { engine.Trouble } {
+    understand<GlJob>(call(from, "GET", "/projects/${from.repo.number}/jobs/${core.job_number(id)}")?)?
+}
+
+pub fn job_now(from: engine.Source, id: u64) -> core.Job needs { engine.World } fails { engine.Trouble } {
+    let j = one_job(from, id)?
+    job_of(from.repo, j, core.place_for(j.tag_list) ?? .Linux)
+}
+
+/// Whether the job passed and ran merged code, by GitLab's word and not the machine's.
+pub fn passed_on_main(from: engine.Source, id: u64) -> bool needs { engine.World } fails { engine.Trouble } {
+    let j = one_job(from, id)?
+    j.status == "success" && runs_merged(source_of(j)) && text(j.ref) == text(project(from)?.default_branch) && !text(j.ref).is_empty()
+}
+
+fn project(from: engine.Source) -> GlProject needs { engine.World } fails { engine.Trouble } { understand<GlProject>(call(from, "GET", "/projects/${from.repo.number}")?)? }
+
+/// Drops what only GitLab's own page can show: colours, the time before each line, and the marks around sections.
+const PLAIN: str = r#"LC_ALL=C sed -E -e $'s/\r+$//' -e $'s/section_(start|end):[0-9]+:[^\r]*\r//g' -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g' -e 's/^[0-9-]+T[0-9:.]+Z [0-9]+[OE][ +]?//' -e $'s/^.*\r//'"#
+
+/// Reads the job's log so far, and saves it where the job's log goes.
+pub fn save_log(from: engine.Source, id: u64) needs { engine.World } {
+    let path = engine.log_path("job-$id")
+    let args: Vec<str> = ["-fsS", "-m", "60", "--config", "-", "-o", "$path.new", "${from.server}/api/v4/projects/${from.repo.number}/jobs/${core.job_number(id)}/trace"]
+    try {
+        let _ = engine.run_secret("/usr/bin/curl", args, sign(from.token), 70)?
+        let _ = engine.run("/bin/bash", ["-c", "$PLAIN \"$$0.new\" > \"$$0.next\" && mv -f \"$$0.next\" \"$$0\"; rm -f \"$$0.new\" \"$$0.next\"", path])?
+    } catch { engine.Trouble { .. } => () }
+}
+
+/// Makes a runner for one job.
+pub fn sign_up(from: engine.Source, name: str, place: core.Place) -> engine.Ticket needs { engine.World } fails { engine.Trouble } {
+    if place == .Linux { fail engine.trouble("Stoker cannot run GitLab's jobs in Linux yet.") }
+    let program = "gitlab-$RUNNER"
+    engine.fetch_tool(program, "$RUNNERS/v$RUNNER/binaries/gitlab-runner-darwin-arm64", RUNNER_SUM)?
+    let body = "{\"runner_type\":\"project_type\",\"project_id\":${from.repo.number},\"tag_list\":\"${core.MAC_LABEL}\",\"run_untagged\":false,\"description\":\"$name\"}"
+    let new = understand<GlNew>(call(from, "POST", "/user/runners", body)?)?
+    engine.Ticket { id: new.id, secret: new.token, script: "export CI_SERVER_URL='${from.server.replace("'", "")}'\n$START", program, taken: "received" }
+}
+
+/// Fails when the runner has a job. It takes no new one from the moment that it is paused, so none can slip in between.
+pub fn sign_off(from: engine.Source, id: u64) needs { engine.World } fails { engine.Trouble } {
+    let _ = try { call(from, "PUT", "/runners/$id", "{\"paused\":true}")? } catch { engine.Trouble { .. } => "" }
+    for j in understand<Vec<GlJob>>(call(from, "GET", "/projects/${from.repo.number}/jobs?scope[]=running&per_page=100")?)? {
+        if j.runner is .Some(r) { if r.id == id { fail engine.trouble("The runner has a job.") } }
+    }
+    let _ = call(from, "DELETE", "/runners/$id")?
+}
+
+/// The projects in which the token's owner may add runners.
+pub fn repos_reached(from: engine.Source) -> Vec<core.Reach> needs { engine.World } fails { engine.Trouble } {
+    let found: Vec<core.Reach> = []
+    for n in 1..11 {
+        let page = understand<Vec<GlProject>>(call(from, "GET", "/projects?membership=true&min_access_level=40&archived=false&order_by=last_activity_at&per_page=100&page=$n")?)?
+        for p in page { found.push(core.Reach { connection: from.repo.connection, number: p.id, name: p.path_with_namespace.clone() }) }
+        if page.len() < 100 { break }
+    }
+    found
+}
+
+pub fn token_ends(from: engine.Source) -> i64 needs { engine.World } {
+    let day = try { text(understand<GlToken>(call(from, "GET", "/personal_access_tokens/self")?)?.expires_at) } catch { engine.Trouble { .. } => "" }
+    if day.is_empty() { 0 } else { engine.seconds_of("${day}T00:00:00Z") }
+}

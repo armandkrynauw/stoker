@@ -16,6 +16,7 @@ You need Xcode's command line tools. The updater's test also needs [Bun](https:/
 | `blood test` | Runs only the quick tests. |
 | `.build/stoker picture out.png` | Draws the window with sample data. The pages and options are listed at the top of `app/pictures.blood`. |
 | `bun tests/github.ts` | Starts a fake GitHub on port 4777. Queue jobs with `curl 'localhost:4777/queue?names=a,b'`, and add `&label=stoker-macos` for macOS. |
+| `bun tests/gitlab.ts` | Starts a fake GitLab on port 4778, which also hands jobs to GitLab's real runner. |
 
 To try the helper against the fake GitHub, give it a folder of its own:
 

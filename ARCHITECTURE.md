@@ -10,23 +10,25 @@ Each package may only use the ones above it, and the compiler checks this.
 | --- | --- |
 | `core` | Rules and records: what the owner chose, what the helper saw, which runners to start, and how numbers read. It declares no capabilities, so it cannot reach files, the network or the clock, and every rule can be tested. |
 | `store` | The database: its versions, and every question that is asked of it. Its tests run on a database in memory. |
-| `engine` | Everything outside the program: GitHub, the virtual machines, images, the Keychain and macOS. The helper's loop is here too. |
+| `engine` | Everything outside the program: GitHub and GitLab, the virtual machines, images, the Keychain and macOS. The helper's loop is here too. |
 | `app` | The window and the menu bar. `menu.blood` is the icon and its panel, `model.blood` holds what it knows and what each click does, `shell.blood` the frame, `pages/` one file for each page, and `parts/` the pieces that pages share. |
 
-`tests/` holds the stand-in for GitHub and the test of the updater, `scripts/` what builds, checks, installs and releases, and `assets/` the icon.
+`tests/` holds the stand-ins for GitHub and GitLab and the test of the updater, `scripts/` what builds, checks, installs and releases, and `assets/` the icon.
 
 ## Services and places
 
-The helper's loop doesn't know that GitHub or Linux exist. It asks two files in `engine`, and each passes the question on to one driver:
+The helper's loop doesn't know that GitHub, GitLab or Linux exist. It asks two files in `engine`, and each passes the question on to one driver:
 
 | File | What it stands for | Drivers |
 | --- | --- | --- |
-| `forge.blood` | A service that jobs come from: which jobs wait, signing a runner up and off, and how a job ended | `github.blood` |
+| `forge.blood` | A service that jobs come from: which jobs wait, signing a runner up and off, and how a job ended | `github.blood`, `gitlab.blood` |
 | `sandbox.blood` | A place that a job runs in: starting it, looking at it, cancelling its job, and deleting it with everything in it | `linux.blood`, `macos.blood` |
 
 A driver is a namespace with the functions that its file matches on. To add one, write that namespace, add its name to `core.Service` or `core.Place`, and the compiler lists every question that it still has to answer.
 
 A repository has an `id` that never changes and a `name` to show, because a project can be renamed. Its `connection` says which service it comes from, and each connection has its own token in the Keychain. Two services can give different jobs the same number, so `core.job_id` puts the connection in front of the number.
+
+GitHub deletes a runner that had its job. GitLab doesn't, so the helper does, and it keeps those that it could not delete in `state.json` until it can.
 
 ## How the processes talk
 

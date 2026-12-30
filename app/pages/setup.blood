@@ -55,7 +55,7 @@ const SHOWN: u64 = 8
 /// The repositories the token reaches that are not here yet.
 fn choices(m: Model, p: Pal, mut v: ui.View<Msg>) {
     let words = m.search.lower()
-    let found = [r.clone() for r in m.st.reachable if !m.cfg.has(r) && r.lower().contains(words)]
+    let found = [r.clone() for r in m.st.reachable if !m.cfg.has(r.repo(m.cfg).id) && r.name.lower().contains(words)]
     if m.st.reachable.len() > SHOWN {
         let st = v.style(ui.Style { font: ui.Font.sized(13.0, REG), color: .Some(if m.search.is_empty() { p.soft } else { p.text }), caret_ink: .Some(p.text), bg: .Some(p.card), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
         v.field("search", "Search repositories", m.search, ui.FieldSpec { h: .Fixed(36.0), style: st }) { move s => Msg.Search(move s) }
@@ -69,7 +69,7 @@ fn choices(m: Model, p: Pal, mut v: ui.View<Msg>) {
                 v.row_ix(i, ui.Box { style: v.style(ui.Style { bg: .Some(p.card), hover_bg: .Some(p.raised), pad: ui.Insets.all(RING) }), h: .Fixed(40.0) }) { mut v =>
                     v.on_click(.Add(r.clone()))
                     ringed(mut v, 0.0, ui.Insets.xy(11.0, 0.0)) { mut v =>
-                        line(mut v, "n", r, 13.0, MED, p.text)
+                        line(mut v, "n", r.name, 13.0, MED, p.text)
                         glyph(mut v, "go", "plus", 11.0, p.soft)
                     }
                 }
