@@ -5,17 +5,22 @@ namespace core
 pub const LABEL: str = "stoker"
 const LABELS: [str; 4] = ["self-hosted", "linux", "arm64", LABEL]
 
-/// Whether these runners can take a job that asks for `wanted`.
-pub fn takes(wanted: Vec<str>) -> bool {
-    let ours = false
-    for w in wanted {
-        let known = false
-        for l in LABELS { if w.lower() == l { known = true } }
-        if !known { return false }
-        if w.lower() == LABEL || w.lower() == "self-hosted" { ours = true }
-    }
-    ours
+/// The label for a job that needs macOS.
+pub const MAC_LABEL: str = "stoker-macos"
+const MAC_LABELS: [str; 4] = ["self-hosted", "macos", "arm64", MAC_LABEL]
+
+/// What a runner in this kind of place tells its service.
+pub fn labels_of(place: Place) -> Vec<str> { match place { .Linux => LABELS.to_vec(), .Mac => MAC_LABELS.to_vec() } }
+
+/// Where a job that asks for `wanted` runs, or None when it is not for these runners.
+pub fn place_for(wanted: Vec<str>) -> Option<Place> {
+    if fits(wanted, LABELS) && (has(wanted, LABEL) || has(wanted, "self-hosted")) { return .Some(.Linux) }
+    if fits(wanted, MAC_LABELS) && has(wanted, MAC_LABEL) { return .Some(.Mac) }
+    .None
 }
+
+fn has(wanted: Vec<str>, label: str) -> bool { wanted.any { w => w.lower() == label } }
+fn fits(wanted: Vec<str>, labels: [str]) -> bool { !wanted.any { w => !labels.any({ l => l == w.lower() }) } }
 
 /// A repository's id as a file name. An owner's name never has two hyphens in a row, so no two repositories share one.
 pub fn slug(repo: str) -> str { repo.lower().replace("/", "--") }

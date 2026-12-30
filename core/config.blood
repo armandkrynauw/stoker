@@ -30,6 +30,17 @@ pub struct Repo {
     pub ready: u64 = 0
     pub cpus: u64 = 2
     pub memory_gb: u64 = 2
+    /// Whether its jobs may use macOS machines, which take far more of the Mac than Linux ones.
+    pub macos: bool = false
+}
+
+/// The least that macOS and Xcode need.
+const MAC_CPUS: u64 = 4
+const MAC_MEMORY_GB: u64 = 8
+
+/// The processors and gigabytes of memory of a machine for its jobs.
+pub fn Repo.size(r: Repo, place: Place) -> (u64, u64) {
+    match place { .Linux => (r.cpus, r.memory_gb), .Mac => (std.num.max(r.cpus, MAC_CPUS), std.num.max(r.memory_gb, MAC_MEMORY_GB)) }
 }
 
 @derive(std.Json, Eq, Copy)
@@ -56,6 +67,9 @@ pub fn Config.find(c: Config, id: str) -> Option<Repo> {
     for r in c.repos { if r.id == id { return .Some(r.clone()) } }
     .None
 }
+
+/// Whether jobs of the repository with this id may run in this kind of place.
+pub fn Config.allows(c: Config, id: str, place: Place) -> bool { if c.find(id) is .Some(r) { place == .Linux || r.macos } else { false } }
 
 /// What a repository is called now. One that was removed goes by its id.
 pub fn Config.name(c: Config, id: str) -> str { if c.find(id) is .Some(r) { r.name.clone() } else { id.clone() } }

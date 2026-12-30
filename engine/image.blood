@@ -46,7 +46,7 @@ pub fn build_image(repo: str) -> u8 needs { World } {
 /// Answers the version of the runner in the new image.
 fn build(mut image: core.Image, draft: str, script: str, log: str) -> str needs { World } fails { Trouble } {
     let repo = image.repo.clone()
-    let (version, digest) = github.newest_runner()?
+    let (version, digest) = github.newest_runner("linux")?
     let _ = run("/bin/bash", ["-c", "exec >> \"$$0\" 2>&1; $FETCH", log.clone(), home()], 1800)?
     let seed = "${home()}/cache/seed"
     try {

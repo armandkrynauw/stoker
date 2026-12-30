@@ -1,6 +1,6 @@
 # Architecture
 
-Stoker is one program with six jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`), one Linux machine (`machine`) and the start of one runner (`light`).
+Stoker is one program with seven jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`), one virtual machine (`machine`), the start of one runner (`light`), and what Stoker does inside a macOS machine (`guest`).
 
 ## Packages
 
@@ -10,7 +10,7 @@ Each package may only use the ones above it, and the compiler checks this.
 | --- | --- |
 | `core` | Rules and records: what the owner chose, what the helper saw, which runners to start, and how numbers read. It declares no capabilities, so it cannot reach files, the network or the clock, and every rule can be tested. |
 | `store` | The database: its versions, and every question that is asked of it. Its tests run on a database in memory. |
-| `engine` | Everything outside the program: GitHub, the Linux machines, images, the Keychain and macOS. The helper's loop is here too. |
+| `engine` | Everything outside the program: GitHub, the virtual machines, images, the Keychain and macOS. The helper's loop is here too. |
 | `app` | The window and the menu bar. `menu.blood` is the icon and its panel, `model.blood` holds what it knows and what each click does, `shell.blood` the frame, `pages/` one file for each page, and `parts/` the pieces that pages share. |
 
 `tests/` holds the stand-in for GitHub and the test of the updater, `scripts/` what builds, checks, installs and releases, and `assets/` the icon.
@@ -22,7 +22,7 @@ The helper's loop doesn't know that GitHub or Linux exist. It asks two files in 
 | File | What it stands for | Drivers |
 | --- | --- | --- |
 | `forge.blood` | A service that jobs come from: which jobs wait, signing a runner up and off, and how a job ended | `github.blood` |
-| `sandbox.blood` | A place that a job runs in: starting it, looking at it, cancelling its job, and deleting it with everything in it | `linux.blood` |
+| `sandbox.blood` | A place that a job runs in: starting it, looking at it, cancelling its job, and deleting it with everything in it | `linux.blood`, `macos.blood` |
 
 A driver is a namespace with the functions that its file matches on. To add one, write that namespace, add its name to `core.Service` or `core.Place`, and the compiler lists every question that it still has to answer.
 
@@ -59,20 +59,28 @@ To change the shape, add a migration at the end of the list and raise `NEWEST`. 
 
 ## How it updates itself
 
-The helper asks GitHub for the newest release once an hour. It downloads a later version to `update/`, and offers it only when the checksum matches, the same developer signed it, and it starts and gives the right version. **Restart to update** swaps the two apps. The helper sees that its file changed and stops, macOS starts the new one, and the window opens again. Linux machines are processes of their own, so running jobs carry on.
+The helper asks GitHub for the newest release once an hour. It downloads a later version to `update/`, and offers it only when the checksum matches, the same developer signed it, and it starts and gives the right version. **Restart to update** swaps the two apps. The helper sees that its file changed and stops, macOS starts the new one, and the window opens again. Machines are processes of their own, so running jobs carry on.
 
 ## The life of a job
 
-1. The helper asks GitHub which jobs wait for the `stoker` label.
+1. The helper asks GitHub which jobs wait for the `stoker` or `stoker-macos` label.
 2. `core.plan` answers which runners to start and which to let go.
-3. The engine copies the repository's image, which takes no space until something is written, and starts a machine from the copy.
+3. The engine copies the repository's image, or the one that all macOS machines share, which takes no space until something is written, and starts a machine from the copy.
 4. A process of its own (`light`) registers the machine with GitHub for one job and starts the runner in it, so the helper never waits for a machine to boot.
 5. The runner says that it has a job, and GitHub says which one. While it runs, the helper reads its CPU, memory and log.
 6. When the runner ends, the machine is deleted and the next one starts. Only then does the helper ask how the job ended and save its log.
 
+## macOS machines
+
+A job with the `stoker-macos` label gets a copy of macOS to itself. Apple allows two of them at a time on one Mac, so `core.plan` never asks for a third. All repositories share one image in `macos/`, because an image with Xcode takes over 30 GB. For the same reason the runner is not in the image: each machine gets the newest one from `tools/` when it starts.
+
+A macOS machine has no network. Its network card leads nowhere, and `stoker guest`, which macOS starts inside the machine, offers a proxy there. Each connection goes over a virtual socket to `door.blood` on the Mac, which looks up the name itself and connects only to addresses on the internet. So a job reaches neither the Mac nor the local network, and also not when it becomes root. macOS and most programs use the proxy by themselves. A program that ignores it has no connection.
+
+The runner starts in the session of the user that macOS logs in, because signing and opening windows only work there.
+
 ## Downloads that are kept
 
-`kept/` has one disk for each repository. Every machine gets a copy of it as a second disk, with the folders of package managers and the runner's work folder on it, so that packages are linked instead of copied. The scripts `LIGHT` and `KEEP` in `engine/scripts.blood` list the folders.
+`kept/` has one disk for each repository. Every Linux machine gets a copy of it as a second disk, with the folders of package managers and the runner's work folder on it, so that packages are linked instead of copied. The scripts `LIGHT` and `KEEP` in `engine/scripts.blood` list the folders.
 
 After a job, its copy replaces the kept disk only if the job passed on the default branch and was started by a push, a schedule or by hand. GitHub says so, not the machine. A pull request therefore uses what is kept but cannot change it for others. When several jobs end together the first one counts, and the others add theirs on a later run.
 

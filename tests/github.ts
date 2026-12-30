@@ -1,10 +1,12 @@
 // A stand-in for GitHub: queues jobs on request, hands them to registered runners and finishes them.
-type Job = { id: number; run: number; name: string; status: string; conclusion: string | null; runner: string | null; event: string; branch: string; created: number; started: number; ended: number };
+type Job = { id: number; run: number; name: string; status: string; conclusion: string | null; runner: string | null; event: string; branch: string; created: number; started: number; ended: number; label: string };
 const jobs: Job[] = [];
-const runners = new Map<number, { name: string; at: number; done: boolean }>();
+const runners = new Map<number, { name: string; labels: string[]; at: number; done: boolean }>();
 const seen: Record<string, number> = {};
 let next = 100;
 const JOB_SECONDS = Number(process.env.JOB_SECONDS ?? 12);
+// A runner that signs up has yet to start before it can take a job. A macOS machine needs about 15 seconds.
+const BOOT_SECONDS = Number(process.env.BOOT_SECONDS ?? 2);
 const iso = (t: number) => (t ? new Date(t).toISOString().replace(/\.\d+/, "") : null);
 const step = (name: string, j: Job, from: number, to: number) => {
   const at = j.started + from * 1000, end = j.ended || j.started + to * 1000, now = Date.now();
@@ -12,13 +14,13 @@ const step = (name: string, j: Job, from: number, to: number) => {
   return { name, status, conclusion: status === "completed" ? (to > 5 ? j.conclusion ?? "success" : "success") : null, started_at: iso(status === "queued" ? 0 : at), completed_at: iso(status === "completed" ? end : 0) };
 };
 const steps = (j: Job) => [step("Set up job", j, 0, 2), step("Check out the code", j, 2, 5), step("Run the checks", j, 5, JOB_SECONDS)];
-const wire = (j: Job) => ({ steps: steps(j), id: j.id, run_id: j.run, name: j.name, status: j.status, conclusion: j.conclusion, runner_name: j.runner, workflow_name: "CI", head_branch: j.branch, labels: ["stoker"], created_at: iso(j.created), started_at: iso(j.started), completed_at: iso(j.ended), html_url: `https://github.com/test/demo/actions/runs/${j.run}`, later: { nested: [1] } });
+const wire = (j: Job) => ({ steps: steps(j), id: j.id, run_id: j.run, name: j.name, status: j.status, conclusion: j.conclusion, runner_name: j.runner, workflow_name: "CI", head_branch: j.branch, labels: [j.label], created_at: iso(j.created), started_at: iso(j.started), completed_at: iso(j.ended), html_url: `https://github.com/test/demo/actions/runs/${j.run}`, later: { nested: [1] } });
 function turn() {
   const now = Date.now();
   for (const j of jobs) if (j.status === "in_progress" && now - j.started > JOB_SECONDS * 1000) Object.assign(j, { status: "completed", conclusion: j.name === "lint" ? "failure" : "success", ended: now });
   for (const [, r] of runners) {
-    if (r.done || now - r.at < 2000) continue;
-    const j = jobs.find((x) => x.status === "queued");
+    if (r.done || now - r.at < BOOT_SECONDS * 1000) continue;
+    const j = jobs.find((x) => x.status === "queued" && r.labels.includes(x.label));
     if (j) { r.done = true; Object.assign(j, { status: "in_progress", runner: r.name, started: now }); }
   }
 }
@@ -33,7 +35,7 @@ const server = Bun.serve({
       const text = JSON.stringify(body), tag = `"${Bun.hash(text)}"`;
       return req.headers.get("if-none-match") === tag ? new Response(null, { status: 304 }) : new Response(text, { headers: { etag: tag } });
     };
-    if (u.pathname === "/queue") { const run = next++; for (const name of (u.searchParams.get("names") ?? "test").split(",")) jobs.push({ id: next++, run, name, status: "queued", conclusion: null, runner: null, event: u.searchParams.get("event") ?? "push", branch: u.searchParams.get("branch") ?? "main", created: Date.now(), started: 0, ended: 0 }); return send("ok"); }
+    if (u.pathname === "/queue") { const run = next++; for (const name of (u.searchParams.get("names") ?? "test").split(",")) jobs.push({ id: next++, run, name, status: "queued", conclusion: null, runner: null, event: u.searchParams.get("event") ?? "push", branch: u.searchParams.get("branch") ?? "main", created: Date.now(), started: 0, ended: 0, label: u.searchParams.get("label") ?? "stoker" }); return send("ok"); }
     if (u.pathname === "/seen") return Response.json({ seen, jobs, runners: [...runners.values()] });
     if (u.pathname === "/blob") return blob(req);
     if (u.pathname.includes("/releases/") && process.env.RELEASE_DIR) {
@@ -48,7 +50,7 @@ const server = Bun.serve({
     if (u.pathname.endsWith("/logs")) return Response.redirect(`http://127.0.0.1:${server.port}/blob`, 302);
     if (u.pathname.endsWith("/actions/workflows")) return send({ workflows: [{ name: "CI", path: ".github/workflows/ci.yml", state: "active" }, { name: "Old", path: ".github/workflows/old.yml", state: "disabled_manually" }] });
     if (u.pathname === "/user/repos") return send([{ full_name: "test/demo", archived: false }, { full_name: "test/other", archived: false }]);
-    if (u.pathname.endsWith("/generate-jitconfig")) { const b = (await req.json()) as { name: string }; const id = next++; runners.set(id, { name: b.name, at: Date.now(), done: false }); return Response.json({ runner: { id }, encoded_jit_config: btoa(process.env.RUNNER_SECONDS ?? "20") }, { status: 201 }); }
+    if (u.pathname.endsWith("/generate-jitconfig")) { const b = (await req.json()) as { name: string; labels: string[] }; const id = next++; runners.set(id, { name: b.name, labels: b.labels, at: Date.now(), done: false }); return Response.json({ runner: { id }, encoded_jit_config: btoa(process.env.RUNNER_SECONDS ?? "20") }, { status: 201 }); }
     if (req.method === "DELETE") { const r = runners.get(Number(u.pathname.split("/").pop())); if (r?.done && jobs.some((j) => j.runner === r.name && j.status === "in_progress")) return new Response("{}", { status: 422 }); if (r) r.done = true; return new Response(null, { status: 204 }); }
     if (/^\/repos\/[^/]+\/[^/]+$/.test(u.pathname)) return send({ default_branch: "main" });
     const alone = u.pathname.match(/actions\/runs\/(\d+)$/);

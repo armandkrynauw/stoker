@@ -69,7 +69,7 @@ fn save<T: std.Json>(path: str, what: T) needs { std.sys.Fs } {
 pub fn read_state() -> core.State needs { std.sys.Fs, std.sys.Env } { read<core.State>("${home()}/state.json") ?? core.State {} }
 
 pub fn make_home() needs { std.sys.Fs, std.sys.Env } {
-    for d in ["orders", "images", "disks", "machines", "logs", "setup", "cache", "kept"] {
+    for d in ["orders", "images", "disks", "machines", "logs", "setup", "cache", "kept", "tools"] {
         std.sys.Fs.make_dir_all("${home()}/$d") ?? ()
     }
 }
@@ -98,6 +98,18 @@ fn size_mb(path: str) -> u64 needs { std.sys.Process } {
 
 pub fn setup_path(repo: str) -> str needs { std.sys.Env } { "${home()}/setup/${core.slug(repo)}.sh" }
 pub fn setup_script(repo: str) -> str needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.read_text(setup_path(repo)) ?? "" }
+
+/// Downloads a program that a service's jobs need into `tools`, unless it is there. $1: where it goes. $2: its address. $3: its SHA-256.
+const FETCH_TOOL: str = r#"
+sum() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+[ -f "$1" ] && [ "$(sum "$1")" = "$3" ] && { touch "$1"; exit 0; }
+new="$1.$$"; trap 'rm -f "$new"' EXIT
+curl -fsSL -m 600 --retry 2 -o "$new" "$2" || { echo "Could not download $2" >&2; exit 1; }
+[ "$(sum "$new")" = "$3" ] || { echo "$2 does not have the published checksum." >&2; exit 1; }
+chmod 755 "$new" && mv -f "$new" "$1"
+"#
+
+fn fetch_tool(file: str, from: str, sum: str) needs { World } fails { Trouble } { let _ = run("/bin/bash", ["-c", FETCH_TOOL, "fetch", "${home()}/tools/$file", from.clone(), sum.clone()], 620)? }
 
 /// Tells one version of a setup script from another.
 fn mark(text: str) -> u64 {
@@ -136,7 +148,7 @@ const LOW_DISK: str = "Low on disk space"
 
 fn largest(c: core.Config) -> u64 {
     let most: u64 = 0
-    for r in c.repos { most = std.num.max(most, r.memory_gb) }
+    for r in c.repos { most = std.num.max(most, r.size(if r.macos { .Mac } else { .Linux }).1) }
     most
 }
 

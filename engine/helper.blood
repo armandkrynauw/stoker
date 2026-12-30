@@ -5,7 +5,7 @@ const TICK_SECONDS: i64 = 4
 /// The same while a job waits or a runner starts, because every second then counts.
 const HURRY_SECONDS: i64 = 2
 /// How long a start may take. It is longer than all that `light_runner` waits for, so that its process is over by then.
-const START_SECONDS: i64 = 150
+const START_SECONDS: i64 = 260
 /// Keeps the Mac awake between jobs that follow each other.
 const AWAKE_GRACE: i64 = 60
 /// The most looks at one job that are kept.
@@ -94,7 +94,7 @@ fn follow(mut s: core.State) needs { World } {
     if any { s.beat = now(); save("${home()}/state.json", s) }
 }
 
-/// Adds up what the window, the helper and every Linux machine take of the Mac, and what everything on it does. The first time only sets the start.
+/// Adds up what the window, the helper and every machine take of the Mac, and what everything on it does. The first time only sets the start.
 pub fn measure(mut u: core.Usage, mut m: Meter) needs { World, Processes } {
     let sums: [u64; 7] = [0, 0, 0, 0, 0, 0, 0]
     Processes.usage(std.bytes.of_str(home()), mut sums)
@@ -151,7 +151,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     if s.hold == LOW_DISK { for r in c.repos { std.sys.Fs.remove(kept_path(r.id)) ?? () } }
     for step in core.plan(c, s.runners, ready, s.hold.is_empty(), now()) {
         match step {
-            .Start { repo } => if built(s, repo) && !rests(m, repo) { if c.find(repo) is .Some(r) { start(r, mut s, mut m) } }
+            .Start { repo, place } => if built(s, repo, place) && !rests(m, repo) { if c.find(repo) is .Some(r) { start(r, place, mut s, mut m) } }
             .Retire { name } => retire(name, mut s, a)
         }
     }
@@ -172,13 +172,16 @@ fn learn(c: core.Config, mut s: core.State, a: Access) needs { World } fails { T
     for r in c.repos { for w in workflows(a.source(r.id)) ?? [] { s.workflows.push(w.clone()) } }
     // GitHub's answers about runs that are long over.
     let _ = run("/usr/bin/find", ["${home()}/cache", "-maxdepth", "1", "-type", "f", "-mtime", "+1", "-delete"]) ?? ""
-    s.downloads_mb = size_mb("${home()}/cache") + size_mb("${home()}/base") + size_mb("${home()}/kept")
+    // Older versions of runners.
+    let _ = run("/usr/bin/find", ["${home()}/tools", "-type", "f", "-mtime", "+14", "-delete"]) ?? ""
+    s.downloads_mb = size_mb("${home()}/cache") + size_mb("${home()}/base") + size_mb("${home()}/kept") + size_mb("${home()}/tools")
 }
 
-fn startable(s: core.State, m: Memory) -> Vec<core.Job> needs { std.sys.Clock } { [j.clone() for j in s.waiting if built(s, j.repo) && !rests(m, j.repo)] }
+fn startable(s: core.State, m: Memory) -> Vec<core.Job> needs { World } { [j.clone() for j in s.waiting if built(s, j.repo, j.place) && !rests(m, j.repo)] }
 
-fn built(s: core.State, repo: str) -> bool {
-    s.images.any { i => i.repo == repo && (i.build == .Ready || i.spare) }
+/// Whether there is an image to copy a machine from.
+fn built(s: core.State, repo: str, place: core.Place) -> bool needs { World } {
+    match place { .Linux => s.images.any({ i => i.repo == repo && (i.build == .Ready || i.spare) }), .Mac => macos.has_image() }
 }
 
 /// Reads how the image stands, and starts a build when it is missing or out of date.
@@ -193,7 +196,7 @@ fn image_of(repo: str, mut m: Memory) -> core.Image needs { World } {
     }
     if now() - m.version_at > 21600 {
         m.version_at = now()
-        try { m.version = github.newest_runner()?.0 } catch { Trouble { .. } => () }
+        try { m.version = github.newest_runner("linux")?.0 } catch { Trouble { .. } => () }
     }
     let changed = i.script != recipe(repo)
     let old = !m.version.is_empty() && i.version != m.version
@@ -251,7 +254,7 @@ fn reconcile(mut s: core.State, mut m: Memory, a: Access) needs { World } {
         gone.push(r.name.clone())
     }
     s.runners.retain { r => !gone.contains(r.name) }
-    for o in ours { if o.name.starts_with(RUNS) && !s.runners.any({ r => r.name == o.name }) { clear(.Linux, o.name) } }
+    for o in ours { if o.name.starts_with(RUNS) && !s.runners.any({ r => r.name == o.name }) { clear(place_of(o.name), o.name) } }
 }
 
 /// Learns which jobs wait and which runner has which job. A repository that GitHub does not answer for keeps what
@@ -269,7 +272,10 @@ fn watch(c: core.Config, mut s: core.State, mut m: Memory, a: Access) needs { Wo
         }
         for o in open {
             let j = o.job
-            if j.outcome == .Waiting { waiting.push(j.clone()); continue }
+            if j.outcome == .Waiting {
+                if c.allows(j.repo, j.place) { waiting.push(j.clone()) } else { s.problem = "${r.name} has a job for macOS, which is off for it." }
+                continue
+            }
             if j.outcome != .Running { continue }
             for r in mut s.runners {
                 if r.name != o.runner { continue }
@@ -379,14 +385,15 @@ fn drop_logs(s: core.State) needs { World, Kept } {
 }
 
 /// Boots a machine, and leaves the rest of the start to a process of its own, so that nothing else waits for it.
-fn start(repo: core.Repo, mut s: core.State, mut m: Memory) needs { World } {
+fn start(repo: core.Repo, place: core.Place, mut s: core.State, mut m: Memory) needs { World } {
     let slot = core.free_slot(s.runners)
     let name = "$RUNS${std.sys.Clock.wall().ns / 1_000_000 % 100_000_000}$slot"
     try {
-        let kept = launch(.Linux, name, slot, repo)?
+        let kept = launch(place, name, slot, repo)?
         let _ = run("/bin/sh", ["-c", "nohup \"$$0\" light \"$$1\" \"$$2\" >/dev/null 2>&1 &", self_path(), name.clone(), repo.id.clone()])?
-        s.runners.push(core.Runner { name, repo: repo.id.clone(), slot, since: now(), cpus: repo.cpus, memory_gb: repo.memory_gb, kept })
-    } catch { Trouble { said } => { clear(.Linux, name); not_started(mut m, repo.id, said) } }
+        let (cpus, memory_gb) = repo.size(place)
+        s.runners.push(core.Runner { name, repo: repo.id.clone(), place, slot, since: now(), cpus, memory_gb, kept })
+    } catch { Trouble { said } => { clear(place, name); not_started(mut m, repo.id, said) } }
 }
 
 fn not_started(mut m: Memory, repo: str, why: str) needs { std.sys.Clock } {
@@ -404,11 +411,12 @@ fn start_path(name: str) -> str needs { std.sys.Env } { "${machine_dir(name)}/st
 /// Registers a runner while its machine boots, and starts it for one job.
 pub fn light_runner(name: str, repo: str) -> u8 needs { World, ui.desktop.CredentialHost } {
     let at = Start {}
+    let place = place_of(name)
     try {
-        let ticket = sign_up(access(saved_config()?).source(repo), name)?
+        let ticket = sign_up(access(saved_config()?).source(repo), name, place)?
         at.github = ticket.id
         save(start_path(name), at)
-        light(.Linux, name, ticket)?
+        light(place, name, ticket)?
         at.up = true
     } catch { Trouble { said } => at.why = said.clone() }
     save(start_path(name), at)

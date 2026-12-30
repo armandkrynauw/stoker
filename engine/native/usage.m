@@ -7,12 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/sysctl.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { MOST = 256 };
 struct seen { pid_t pid; uint64_t began, cpu; };
 
-/// Whether a file under `home` is open in the process. Apple runs each Linux machine in a process of its own, with the machine's disk open.
+/// Whether a file under `home` is open in the process. Apple runs each machine in a process of its own, with the machine's disk open.
 static bool holds(pid_t pid, const char *home) {
     struct proc_fdinfo open[256];
     int size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, open, sizeof open);
@@ -49,6 +50,13 @@ static void mac_usage(uint64_t *busy, uint64_t *ticks, uint64_t *memory) {
     size = HOST_VM_INFO64_COUNT;
     if (host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vm, &size) != KERN_SUCCESS) return;
     *memory = ((uint64_t)vm.internal_page_count - vm.purgeable_count + vm.wire_count + vm.compressor_page_count) * vm_kernel_page_size;
+}
+
+/// For use inside a macOS machine: prints the microseconds of CPU that all of it has used, and the kilobytes of memory in use.
+void stoker_load(void) {
+    uint64_t busy = 0, ticks = 0, memory = 0;
+    mac_usage(&busy, &ticks, &memory);
+    printf("%llu\n%llu\n", busy * (1000000 / CLK_TCK), memory / 1024);
 }
 
 /// Adds up Stoker's processes: the nanoseconds of CPU they have used since the first call, and the bytes of memory they have now.

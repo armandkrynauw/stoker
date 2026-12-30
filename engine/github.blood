@@ -79,6 +79,7 @@ fn understand<T: std.Json>(text: str) -> T fails { engine.Trouble } {
     labels: Vec<str> = [], steps: Vec<GhStep> = []
 }
 @derive(std.Json) struct GhJobs { jobs: Vec<GhJob> }
+@derive(std.Json) struct GhNewRunner { name: str, runner_group_id: u64 = 1, labels: Vec<str>, work_folder: str = "_work" }
 @derive(std.Json) struct GhJit { runner: GhNew, encoded_jit_config: str }
 @derive(std.Json, Copy) struct GhNew { id: u64 }
 @derive(std.Json) pub struct GhAsset { name: str, url: str = "", digest: Option<str> = .None }
@@ -101,7 +102,7 @@ fn job_of(repo: core.Repo, j: GhJob) -> core.Job {
     let outcome = outcome_of(j.status, j.conclusion ?? "")
     let steps = [core.Step { name: s.name.clone(), outcome: outcome_of(s.status, s.conclusion ?? ""), since: engine.seconds_of(s.started_at ?? ""), took: between(engine.seconds_of(s.started_at ?? ""), engine.seconds_of(s.completed_at ?? "")) } for s in j.steps]
     core.Job {
-        id: core.job_id(repo.connection, j.id), repo: repo.id.clone(), repo_name: repo.name.clone(), run: run_of(owned(j.html_url)), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps
+        id: core.job_id(repo.connection, j.id), repo: repo.id.clone(), repo_name: repo.name.clone(), run: run_of(owned(j.html_url)), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps, place: core.place_for(j.labels) ?? .Linux
         since: if outcome == .Waiting { engine.seconds_of(j.created_at ?? "") } else { started }
         took: between(started, engine.seconds_of(j.completed_at ?? "")), waited: if outcome == .Waiting { 0 } else { between(engine.seconds_of(j.created_at ?? ""), started) }
     }
@@ -129,6 +130,14 @@ pub fn repos_reached(token: str) -> Vec<str> needs { engine.World } fails { engi
     names
 }
 
+/// Starts GitHub's runner for one job on macOS. Prebuilt tools expect to be in a folder with this name.
+const MAC_START: str = r#"
+mkdir runner && tar xzf "$PROGRAM" -C runner && ln -s ~/runner/_diag/pages /opt/stoker/run/said && ln -s ~/runner/_work /opt/stoker/run/work || exit 1
+export ACTIONS_RUNNER_INPUT_JITCONFIG="$SECRET" RUNNER_MANUALLY_TRAP_SIG=1 ImageOS="macos$(sw_vers -productVersion | cut -d . -f 1)" RUNNER_TOOL_CACHE=~/hostedtoolcache AGENT_TOOLSDIRECTORY=~/hostedtoolcache
+unset SECRET PROGRAM
+exec ~/runner/run.sh
+"#
+
 /// The jobs of every unfinished run that these runners can take.
 pub fn jobs_open(from: engine.Source) -> Vec<engine.Open> needs { engine.World, std.tasks.Tasks } fails { engine.Trouble } {
     let (repo, token) = (from.repo.name.clone(), from.token.clone())
@@ -144,7 +153,7 @@ pub fn jobs_open(from: engine.Source) -> Vec<engine.Open> needs { engine.World, 
         for i in 0..runs.len() {
             let page = understand<GhJobs>(pages[i])?
             // Other states wait for a person or for another run, not for a runner.
-            for j in page.jobs { if core.takes(j.labels) && (j.status == "queued" || j.status == "in_progress") { found.push(engine.Open { job: job_of(from.repo, j), runner: owned(j.runner_name), merged: core.runs_merged(runs[i].event) }) } }
+            for j in page.jobs { if core.place_for(j.labels) is .Some(_) && (j.status == "queued" || j.status == "in_progress") { found.push(engine.Open { job: job_of(from.repo, j), runner: owned(j.runner_name), merged: core.runs_merged(runs[i].event) }) } }
             if page.jobs.len() == 100 { more.push(runs[i].clone()) }
         }
         if more.is_empty() { break }
@@ -199,10 +208,11 @@ pub fn save_log(from: engine.Source, job: u64) needs { engine.World } {
     } catch { engine.Trouble { .. } => () }
 }
 
-pub fn sign_up(from: engine.Source, name: str) -> engine.Ticket needs { engine.World } fails { engine.Trouble } {
-    let body = "{\"name\":\"$name\",\"runner_group_id\":1,\"labels\":[\"self-hosted\",\"linux\",\"arm64\",\"${core.LABEL}\"],\"work_folder\":\"_work\"}"
+pub fn sign_up(from: engine.Source, name: str, place: core.Place) -> engine.Ticket needs { engine.World } fails { engine.Trouble } {
+    let program = if place == .Mac { fetch_runner()? } else { "" }
+    let body = std.json.encode(GhNewRunner { name: name.clone(), labels: core.labels_of(place) })
     let new = understand<GhJit>(call("POST", "/repos/${from.repo.name}/actions/runners/generate-jitconfig", body, from.token)?)?
-    engine.Ticket { id: new.runner.id, secret: new.encoded_jit_config }
+    engine.Ticket { id: new.runner.id, secret: new.encoded_jit_config, program, script: if place == .Mac { MAC_START } else { "" }, taken: "Running job:" }
 }
 
 /// Fails when GitHub has just given the runner a job, which is how a retiring runner is kept.
@@ -215,12 +225,20 @@ pub fn newest_release(from: str, repo: str) -> GhRelease needs { engine.World } 
     understand<GhRelease>(engine.run("/usr/bin/curl", ["-fsSL", "-m", "15", "$from/repos/$repo/releases/latest"])?)?
 }
 
-/// The newest runner and the SHA-256 GitHub published for it.
-pub fn newest_runner() -> (str, str) needs { engine.World } fails { engine.Trouble } {
+/// Puts the newest runner for macOS in `tools`, and answers the name of its file.
+fn fetch_runner() -> str needs { engine.World } fails { engine.Trouble } {
+    let (version, digest) = newest_runner("osx")?
+    let file = "github-$version.tar.gz"
+    engine.fetch_tool(file, "https://github.com/actions/runner/releases/download/v$version/actions-runner-osx-arm64-$version.tar.gz", digest)?
+    file
+}
+
+/// The newest runner for `linux` or `osx`, and the SHA-256 GitHub published for it.
+pub fn newest_runner(system: str) -> (str, str) needs { engine.World } fails { engine.Trouble } {
     let r = newest_release("https://api.github.com", "actions/runner")?
     let version = r.tag_name.replace("v", "")
     for a in r.assets {
-        if a.name == "actions-runner-linux-arm64-$version.tar.gz" { return (version, (a.digest ?? "").replace("sha256:", "")) }
+        if a.name == "actions-runner-$system-arm64-$version.tar.gz" { return (version, (a.digest ?? "").replace("sha256:", "")) }
     }
     fail engine.trouble("GitHub has no runner for this Mac's processor")
 }

@@ -8,8 +8,10 @@ pub struct Source { repo: core.Repo, service: core.Service, server: str, token: 
 /// A job that a runner can take, the name of the runner that has it, and whether it may run merged code.
 pub struct Open { job: core.Job, runner: str, merged: bool }
 
-/// What a new runner signs in with: the id that its service gave it, and a secret for one job.
-pub struct Ticket { id: u64, secret: str }
+/// What a new runner signs in with: the id that its service gave it, and a secret for one job. A macOS machine has no runner in
+/// its image, because that is too big to make again for each new one. It also gets the runner's `program`, which is a file in
+/// `tools`, the `script` that starts $PROGRAM with $SECRET, and what the runner says when it has a job (`taken`).
+pub struct Ticket { id: u64, secret: str, program: str = "", script: str = "", taken: str = "" }
 
 /// The connections and their tokens, as they are during one look.
 struct Access { c: core.Config, tokens: Vec<(u64, str)> }
@@ -44,7 +46,7 @@ fn passed_on_main(from: Source, id: u64) -> bool needs { World } fails { Trouble
 fn save_log(from: Source, id: u64) needs { World } { match from.service { .GitHub => github.save_log(from, id) } }
 
 /// Registers a runner for one job.
-fn sign_up(from: Source, name: str) -> Ticket needs { World } fails { Trouble } { match from.service { .GitHub => github.sign_up(from, name)? } }
+fn sign_up(from: Source, name: str, place: core.Place) -> Ticket needs { World } fails { Trouble } { match from.service { .GitHub => github.sign_up(from, name, place)? } }
 
 /// Fails when the service has just given the runner a job, which is how a retiring runner is kept.
 fn sign_off(from: Source, id: u64) needs { World } fails { Trouble } { if id > 0 { match from.service { .GitHub => github.sign_off(from, id)? } } }

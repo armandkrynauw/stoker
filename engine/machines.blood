@@ -1,10 +1,18 @@
-/// Linux machines on Apple's Virtualization framework. A machine is a folder, and runs in a process of its own,
+/// Virtual machines on Apple's Virtualization framework. A machine is a folder, and runs in a process of its own,
 /// so it outlives the helper that started it.
 namespace engine
 
-extern service Virtualization { fn host(folder: [u8], boot: [u8], mac: [u8], cpus: u32, memory_gb: u32, keep: i32) -> i32 = "stoker_machine"; }
+extern service Virtualization {
+    fn host(folder: [u8], boot: [u8], mac: [u8], cpus: u32, memory_gb: u32, keep: i32, door: u32) -> i32 = "stoker_machine"
+    /// What Stoker does inside a macOS machine. It never ends.
+    fn guest() -> i32 = "stoker_guest"
+}
 /// Fills `sums` with the CPU time in nanoseconds since the first call, the bytes of memory, and the CPUs and bytes that the Mac has.
-pub extern service Processes { fn usage(home: [u8], mut sums: [u64]) = "stoker_usage"; }
+pub extern service Processes {
+    fn usage(home: [u8], mut sums: [u64]) = "stoker_usage"
+    /// Prints what the machine that this runs in uses.
+    fn load() = "stoker_load"
+}
 
 /// A machine that a job runs in. The others are the ones that images are built in.
 const RUNS: str = "run-"
@@ -35,8 +43,9 @@ fn keep(name: str, repo: str, version: i64) needs { World } fails { Trouble } {
     let _ = run("/bin/mv", ["-f", "${machine_dir(name)}/cache", kept_path(repo)])?
 }
 
-/// Runs one machine until it shuts down. Arguments: its name, place, CPUs and memory, and `first` for a first start.
-fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, Virtualization } {
+/// Runs one machine until it shuts down. Arguments: its name, place, CPUs and memory, `first` for a first start, and
+/// `mac` for macOS.
+fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, Virtualization, Network } {
     if args.len() < 5 { return 2u8 }
     let first = args[4] == "first"
     let place = std.num.parse_u64(args[1]) ?? 0
@@ -48,9 +57,22 @@ fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, Virtua
     let mac = "52:5e:70:${two_hex(mark(home()) % 256)}:00:${two_hex(place % 256)}"
     let cpus = std.num.parse_u64(args[2]) ?? 2
     let memory = std.num.parse_u64(args[3]) ?? 4
-    let ended = Virtualization.host(std.bytes.of_str(machine_dir(args[0])), std.bytes.of_str(boot), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), if first { 1i32 } else { 0i32 })
-    if ended == 0 { 0u8 } else { 1u8 }
+    let folder = machine_dir(args[0])
+    if args[4] != "mac" { return ended_well(Virtualization.host(std.bytes.of_str(folder), std.bytes.of_str(boot), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), if first { 1i32 } else { 0i32 }, 0)) }
+    let door = try { open_door()? } catch { Trouble { said } => { std.sys.Stdio.eprintln(said); return 1u8 } }
+    defer close(move door)
+    let port = std.sys.Net.local_port(door) ?? 0
+    scope {
+        let open = fork { keep_door(door, "") }
+        let ended = Virtualization.host(std.bytes.of_str(folder), std.bytes.of_str(""), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), 0, port.to_u32())
+        std.tasks.Task.cancel(move open)
+        ended_well(ended)
+    }
 }
+
+pub fn host_guest() -> u8 needs { Virtualization } { ended_well(Virtualization.guest()) }
+
+fn ended_well(code: i32) -> u8 { if code == 0 { 0u8 } else { 1u8 } }
 
 fn two_hex(n: u64) -> str {
     let digits = "0123456789abcdef"
@@ -88,20 +110,25 @@ fn launch_machine(name: str, from: str, place: u64, cpus: u64, memory_gb: u64, f
     let _ = run("/bin/cp", ["-c", "$from/disk", "$from/kernel", dir.clone()])?
     if first { let _ = run("/bin/cp", ["-c", "$from/seed.iso", dir.clone()])? }
     let version = if repo.is_empty() { 0i64 } else { lend(name, repo)? }
-    let _ = run("/bin/sh", ["-c", "nohup \"$$@\" > \"$$0/host.log\" 2>&1 &", dir.clone(), self_path(), "machine", name.clone(), "$place", "$cpus", "$memory_gb", if first { "first" } else { "again" }])?
+    run_machine(name, place, cpus, memory_gb, if first { "first" } else { "again" })?
     version
 }
 
-fn await_machine(name: str) needs { World } fails { Trouble } {
+/// Starts the process of a machine whose folder is ready.
+fn run_machine(name: str, place: u64, cpus: u64, memory_gb: u64, kind: str) needs { World } fails { Trouble } {
+    let _ = run("/bin/sh", ["-c", "nohup \"$$@\" > \"$$0/host.log\" 2>&1 &", machine_dir(name), self_path(), "machine", name.clone(), "$place", "$cpus", "$memory_gb", kind.clone()])?
+}
+
+fn await_machine(name: str, seconds: i64 = 60) needs { World } fails { Trouble } {
     let dir = machine_dir(name)
     let began = now()
-    while now() - began < 60 {
+    while now() - began < seconds {
         std.sys.Clock.sleep(std.time.millis(100))
         if now() - began > 3 && !alive(name) { break }
         try { let _ = inside(name, "true", [], "", 5)?; return } catch { Trouble { .. } => () }
     }
     let why = last_line(std.sys.Fs.read_text("$dir/host.log") ?? "")
-    fail trouble("The Linux machine did not start. $why")
+    fail trouble("The machine did not start. $why")
 }
 
 fn self_path() -> str needs { std.os.Libc } { std.os.self_path() ?? "" }
@@ -142,14 +169,22 @@ fn inside(name: str, script: str, args: Vec<str>, input: str, seconds: u64 = 20,
         let child = std.sys.spawn_stdin(cmd)?
         child.write_all("${base64("$set\n$script")}\n${base64(input)}\n") ?? ()
         child.close()?
-    } catch { std.sys.IoError { .. } => fail trouble("The Linux machine does not answer") }
+    } catch { std.sys.IoError { .. } => fail trouble("The machine does not answer") }
     let said = if log.is_empty() { out.stdout.clone() } else { run("/bin/sh", ["-c", "tail -c 4000 \"$$0\" | $PLAIN", log.clone()]) ?? "" }
     let lines = said.trim_end().lines()
     let end = if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }
-    if !end.starts_with("exit ") { fail trouble("The Linux machine does not answer") }
+    if !end.starts_with("exit ") { fail trouble("The machine does not answer") }
     let body = said.trim_end()[0..said.trim_end().len() - end.len()].trim_end()
     if end != "exit 0" { fail trouble(last_line(body)) }
     if log.is_empty() { body } else { "" }
+}
+
+/// Copies a file into the machine. It follows the script on the same connection, which is also the script's standard output.
+fn send_in(name: str, file: str, to: str) needs { World } fails { Trouble } {
+    let size = try { std.sys.Fs.stat(file)?.len } catch { std.sys.IoError { .. } => fail trouble("There is no $file.") }
+    let script = base64("head -c $size <&1 > '$to'")
+    let said = run("/bin/sh", ["-c", "cd \"$$0\" && { printf '%s\\n\\n' \"$$1\"; cat \"$$2\"; } | nc -U door", machine_dir(name), script, file.clone()], 60)?
+    if !said.trim_end().ends_with("exit 0") { fail trouble("The machine did not take ${file}.") }
 }
 
 /// Drops bytes that are not UTF-8, which any program may print.
