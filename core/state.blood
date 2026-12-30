@@ -173,18 +173,34 @@ pub struct Image {
     pub size_mb: u64 = 0
 }
 
+/// Whether there was no image before this one, so that nothing is left when its build is cancelled.
+pub fn Image.is_first(i: Image) -> bool { i.version.is_empty() }
+
+/// What the image for macOS takes, in GB: the download, what must be free while it is prepared, and what it keeps.
+pub const MACOS_DOWNLOAD_GB: u64 = 20
+pub const MACOS_ROOM_GB: u64 = 60
+pub const MACOS_KEEPS_GB: u64 = 30
+
 /// A workflow file of a repository.
 @derive(std.Json, Eq)
 pub struct Workflow { pub repo: str, pub name: str, pub path: str }
 
 /// A repository that a connection's token reaches.
 @derive(std.Json, Eq)
-pub struct Reach { pub connection: u64 = GITHUB, pub number: u64 = 0, pub name: str }
+pub struct Reach {
+    pub connection: u64 = GITHUB
+    pub number: u64 = 0
+    pub name: str
+    /// Whether only chosen people see it. Anybody can send code to a public one.
+    pub closed: bool = false
+}
 
-/// The repository as it would be added now.
+/// The repository as it would be added now. Its jobs for macOS run in the sandbox, which needs no setup. In a public one the
+/// owner has to choose that, because the sandbox shares macOS with the owner.
 pub fn Reach.repo(r: Reach, c: Config) -> Repo {
     let new = on_gitlab(r.connection, r.number, r.name)
-    if c.service(new) == .GitLab { new } else { on_github(r.name) }
+    let macos: Option<Place> = if r.closed { .Some(.MacSandbox) } else { .None }
+    if c.service(new) == .GitLab { Repo { macos, ..new } } else { Repo { macos, ..on_github(r.name) } }
 }
 
 /// What the helper knows about a connection: whether it has a token, and when that stops working, or 0 when the service did not say.
@@ -236,7 +252,7 @@ pub fn State.image(s: State, repo: str) -> Image {
 }
 
 @derive(std.Json, Eq, Copy)
-pub enum Verb { Stop, Rebuild, ForgetMacOS, Refresh, LookForUpdate, InstallUpdate }
+pub enum Verb { Stop, Rebuild, StopBuild, ForgetMacOS, Refresh, LookForUpdate, InstallUpdate }
 
 /// One request from the window to the helper.
 @derive(std.Json, Eq)

@@ -39,6 +39,10 @@ pub enum Msg {
     Rebuild(str),
     /// Lets jobs of a repository use macOS machines, or not.
     MacOS { repo: str, place: Option<core.Place> },
+    /// Does what `ask` asks about.
+    Sure,
+    /// Stops preparing the macOS image.
+    CancelMacOS,
     /// Deletes the macOS image.
     ForgetMacOS,
     /// `repo` is empty for the limit that all repositories share.
@@ -72,7 +76,10 @@ pub enum Msg {
 
 /// Work the window asks of the outside.
 @derive(Eq)
-pub enum Task { Save, Order(core.Order), Visit(str), EditScript(str), Terminal(str), Copy(str), PasteToken(u64), ForgetToken(u64) }
+pub enum Task { Save, Room, Order(core.Order), Visit(str), EditScript(str), Terminal(str), Copy(str), PasteToken(u64), ForgetToken(u64) }
+
+/// Where a repository's jobs for macOS should run, when that needs an answer first.
+pub struct Ask { repo: str, place: Option<core.Place> }
 
 /// A repository's finished jobs, asked for because `recent` may not reach back to them.
 pub struct Found { repo: str, jobs: Vec<core.Job> }
@@ -101,6 +108,11 @@ pub struct Model {
     still: bool = false
     /// A choice that needs a second click, by its message key.
     sure: str = ""
+    ask: Option<Ask> = .None
+    /// What the disk has free, measured for `ask`.
+    free_gb: Option<u64> = .None
+    /// Where jobs for macOS ran before their repository got virtual machines, for when their setup is cancelled.
+    before: Vec<(str, Option<core.Place>)> = []
     only_failed: bool = false
     sheet: u64 = 0
     listing: Option<Sheet> = .None
@@ -285,6 +297,35 @@ pub fn Model.job(m: Model, id: u64) -> Option<core.Job> {
 /// Where the window opens: at the runners, or at setup while there is nothing to run.
 pub fn Model.home(m: Model) -> Page { if m.st.token && !m.cfg.repos.is_empty() { .Runners } else { .Setup("") } }
 
+/// Where the repository's jobs for macOS run now.
+fn Model.runs_macos(m: Model, repo: str) -> Option<core.Place> {
+    let .Some(r) = m.cfg.find(repo) else { return .None }
+    r.macos
+}
+
+const CANCEL_MACOS: str = "cancel-macos"
+
+/// Whether the first setup of virtual machines runs, and only for this repository.
+fn Model.ends_setup(m: Model, repo: str) -> bool {
+    let i = m.st.image(core.MACOS)
+    i.build == .Building && i.is_first() && !m.cfg.repos.any({ r => r.id != repo && r.macos == .Some(.Mac) })
+}
+
+/// Where the repository's jobs for macOS ran before it got virtual machines. Off when nobody remembers, because the sandbox protects less.
+fn Model.place_before(m: Model, repo: str) -> Option<core.Place> {
+    for (id, place) in m.before { if id == repo { return place } }
+    .None
+}
+
+fn run_macos(mut m: Model, repo: str, place: Option<core.Place>) {
+    for r in mut m.cfg.repos {
+        if r.id != repo { continue }
+        if place == .Some(.Mac) { m.before.retain { b => b.0 != repo }; m.before.push((repo.clone(), r.macos)) }
+        r.macos = place
+    }
+    m.todo.push(.Save)
+}
+
 pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg == .Tick { return }
     match msg {
@@ -311,6 +352,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     m.note = ""
     m.copied = false
     let sure = std.mem.take(mut m.sure)
+    let ask = std.mem.replace(mut m.ask, .None)
     match move msg {
         .Tick | .Find(_) | .Type(_) | .Step { .. } | .Roll(_) | .Choose(_) => ()
         .Go(page) => { m.page = move page; m.search = ""; m.log = []; m.script = "" }
@@ -345,8 +387,29 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             m.todo.push(.Order(core.Order { verb: .Rebuild, name: repo }))
         }
         .MacOS { repo, place } => {
-            for r in mut m.cfg.repos { if r.id == repo { r.macos = place } }
-            m.todo.push(.Save)
+            let i = m.st.image(core.MACOS)
+            let had = m.runs_macos(repo)
+            if had == place { return }
+            let starts = place == .Some(.Mac) && i.is_first() && i.build != .Building && i.build != .Ready
+            if starts { m.free_gb = .None; m.todo.push(.Room) }
+            if starts || had == .Some(.Mac) && m.ends_setup(repo) { m.ask = .Some(Ask { repo, place }); return }
+            run_macos(mut m, repo, place)
+        }
+        .Sure => if ask is .Some(a) {
+            let ends = m.ends_setup(a.repo)
+            run_macos(mut m, a.repo, a.place)
+            if ends { m.st.images.retain { i => i.repo != core.MACOS } }
+        }
+        .CancelMacOS => {
+            if sure != CANCEL_MACOS { m.sure = CANCEL_MACOS.clone(); return }
+            if !m.st.image(core.MACOS).is_first() {
+                for i in mut m.st.images { if i.repo == core.MACOS { i.build = .Ready } }
+                m.todo.push(.Order(core.Order { verb: .StopBuild, name: core.MACOS.clone() }))
+                return
+            }
+            // The helper stops a first build once no repository wants it.
+            for r in m.cfg.repos.clone() { if r.macos == .Some(.Mac) { run_macos(mut m, r.id, m.place_before(r.id)) } }
+            m.st.images.retain { i => i.repo != core.MACOS }
         }
         .ForgetMacOS => {
             if sure != core.MACOS { m.sure = core.MACOS.clone(); return }

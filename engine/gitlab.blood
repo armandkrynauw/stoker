@@ -38,7 +38,7 @@ fn understand<T: std.Json>(text: str) -> T fails { engine.Trouble } {
     try { std.json.decode<T>(text)? } catch { std.json.Bad { .. } => fail engine.trouble("GitLab's answer was not understood") }
 }
 
-@derive(std.Json) struct GlProject { id: u64, path_with_namespace: str, default_branch: Option<str> = .None }
+@derive(std.Json) struct GlProject { id: u64, path_with_namespace: str, default_branch: Option<str> = .None, visibility: str = "" }
 @derive(std.Json) struct GlRunner { id: u64, description: Option<str> = .None }
 @derive(std.Json) struct GlPipeline { id: u64, source: Option<str> = .None, web_url: Option<str> = .None }
 @derive(std.Json) struct GlJob {
@@ -151,7 +151,7 @@ pub fn repos_reached(from: engine.Source) -> Vec<core.Reach> needs { engine.Worl
     let found: Vec<core.Reach> = []
     for n in 1..11 {
         let page = understand<Vec<GlProject>>(call(from, "GET", "/projects?membership=true&min_access_level=40&archived=false&order_by=last_activity_at&per_page=100&page=$n")?)?
-        for p in page { found.push(core.Reach { connection: from.repo.connection, number: p.id, name: p.path_with_namespace.clone() }) }
+        for p in page { found.push(core.Reach { connection: from.repo.connection, number: p.id, name: p.path_with_namespace.clone(), closed: p.visibility == "private" || p.visibility == "internal" }) }
         if page.len() < 100 { break }
     }
     found

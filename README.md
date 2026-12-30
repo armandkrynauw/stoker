@@ -37,7 +37,7 @@ runs-on: stoker
 GitLab jobs run on [macOS](#macos), for example to build and sign a Mac app. Linux jobs from GitLab don't work yet.
 
 1. In **Settings**, choose **GitLab** and add your server, or gitlab.com. Create the token there and paste it. The token's owner needs the role Maintainer in the project.
-2. Add a project, open it, and choose where its [macOS jobs](#macos) run.
+2. Add a project. Its jobs run in the [macOS sandbox](#macos), unless you choose something else on its page.
 3. Send a job to your Mac in `.gitlab-ci.yml`:
 
 ```yaml
@@ -53,16 +53,13 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Git LFS, the GitHub CL
 
 ### macOS
 
-Jobs can run on macOS too, for example to build and sign a Mac app:
-
-1. Open the repository and choose where its macOS jobs run.
-2. Use the other label in the workflow:
+Jobs can run on macOS too, for example to build and sign a Mac app. Use the other label in the workflow:
 
 ```yaml
 runs-on: stoker-macos
 ```
 
-There are two places to choose from:
+They run in a sandbox on your Mac, unless you choose something else on the repository's page. In a public repository they are off until you choose, because anybody can open a pull request there. There are two places to choose from:
 
 | | Sandbox | Virtual machine |
 | --- | --- | --- |
@@ -77,7 +74,7 @@ Both can sign apps and make disk images, and downloads aren't kept for the next 
 
 **Sandbox.** A job can't read your files or open your keychains, and nothing of it stays behind. It still shares macOS with you, so choose it only for code you trust. These don't work there: `notarytool`, simulators, and `hdiutil attach`, which `create-dmg` needs. Use `hdiutil create -srcfolder` to make a disk image.
 
-**Virtual machine.** To install more in the image, choose **Write script** in **Settings**, **macOS**. Each machine gets at least 4 CPUs and 8 GB of memory.
+**Virtual machine.** Stoker says how much space it needs and what your Mac has free before it downloads anything. You can cancel the setup in **Settings**, **macOS**, which deletes what was downloaded. To install more in the image, choose **Write script** in **Settings**, **macOS**. Each machine gets at least 4 CPUs and 8 GB of memory.
 
 ## Good to know
 

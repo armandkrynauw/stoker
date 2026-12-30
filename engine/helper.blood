@@ -128,8 +128,10 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     if !s.version.is_empty() && now() - s.update.at > LOOK_SECONDS { s.update = look_for_update(s.update) }
     s.images = []
     for r in c.repos { if c.allows(r.id, .Linux) { s.images.push(image_of(r.id, mut m)) } }
+    let wanted = c.repos.any { r => r.macos == .Some(.Mac) }
+    if !wanted { stop_macos_build() }
     // One that nobody uses any more stays until the owner deletes it, because it takes long to make.
-    if c.repos.any({ r => r.macos == .Some(.Mac) }) { s.images.push(image_of(core.MACOS, mut m)) } else if read_image(core.MACOS).build != .Missing { s.images.push(read_image(core.MACOS)) }
+    if wanted { s.images.push(image_of(core.MACOS, mut m)) } else if read_image(core.MACOS).build != .Missing { s.images.push(read_image(core.MACOS)) }
     drop_disks(c)
     if a.tokens.is_empty() {
         s.waiting = []
@@ -250,6 +252,7 @@ fn build_apart(repo: str) needs { World } {
 fn obey(o: core.Order, mut s: core.State, mut m: Memory) needs { World } {
     match o.verb {
         .Rebuild => if !builds(o.name) { if o.name == core.MACOS { macos.renew() } else { std.sys.Fs.remove(kept_path(o.name)) ?? () }; build_apart(o.name) }
+        .StopBuild => if o.name == core.MACOS { stop_macos_build() }
         .ForgetMacOS => if !builds(core.MACOS) { macos.forget() }
         .Refresh => { m.reached_at = 0; m.resting = [] }
         .LookForUpdate => s.update.at = 0

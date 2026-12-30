@@ -21,9 +21,38 @@ fn builds(repo: str) -> bool needs { World } {
     if move lock is .Some(free) { free.release(); false } else { true }
 }
 
+fn pid_path(repo: str) -> str needs { std.sys.Env } { "${home()}/images/${core.slug(repo)}.pid" }
+
+/// Ends a process with all that it started. Each one is halted before its children are looked up, so that none is missed. $1: which.
+/// $2: the folder of its machine, whose disk may be open on this Mac.
+const END_BUILD: str = r#"
+end() { kill -STOP "$1" 2> /dev/null; for c in $(pgrep -P "$1"); do end "$c"; done; kill -9 "$1" 2> /dev/null; }
+end "$1"
+hdiutil info | awk -v at="$2/" '/^image-path/ { sub(/^[^:]*: /, ""); ours = index($0, at) == 1 } ours && /^\/dev\/disk[0-9]+[ \t]/ { print $1; ours = 0 }' | while read -r disk; do hdiutil detach -force -quiet "$disk"; done
+"#
+
+/// Stops the build of the macOS image and deletes what it made. An image from before is used again. Without one, nothing is left.
+fn stop_macos_build() needs { World } {
+    let i = read_image(core.MACOS)
+    // A first one that failed may have left most of the download.
+    if i.build == .Failed && i.is_first() { macos.forget() }
+    if i.build != .Building { return }
+    if builds(core.MACOS) {
+        let pid = std.num.parse_u64((std.sys.Fs.read_text(pid_path(core.MACOS)) ?? "").trim()) ?? 0
+        if pid <= 1 { return }
+        let _ = run("/bin/bash", ["-c", END_BUILD, "end", "$pid", machine_dir(draft_of(core.MACOS))], 60) ?? ""
+        // The next look tries again.
+        if builds(core.MACOS) { return }
+    } else if now() - i.began < 10 { return }
+    delete_machine(draft_of(core.MACOS))
+    std.sys.Fs.remove(pid_path(core.MACOS)) ?? ()
+    if macos.keep_old() { save(image_path(core.MACOS), core.Image { build: .Ready, ..i }) } else { macos.forget() }
+}
+
 pub fn build_image(repo: str) -> u8 needs { World, Installer } {
     let mine = try { std.sys.Fs.lock_path_within(image_path(repo), std.time.seconds(2))? } catch { std.sys.IoError { .. } => return 1u8 }
     defer mine.release()
+    std.sys.write_text(pid_path(repo), (run("/bin/sh", ["-c", "echo $$PPID"]) ?? "").trim()) ?? ()
     // One build at a time: they share the download, and each takes a machine's worth of memory.
     let turn = try { std.sys.Fs.lock_path("${home()}/build.lock")? } catch { std.sys.IoError { .. } => return 1u8 }
     defer turn.release()

@@ -66,7 +66,7 @@ fn workflows(from: Source) -> Vec<core.Workflow> needs { World } fails { Trouble
 fn read_along(from: Source, id: u64) needs { World } { match from.service { .GitHub => (), .GitLab => gitlab.save_log(from, id) } }
 
 fn repos_reached(from: Source) -> Vec<core.Reach> needs { World } fails { Trouble } {
-    match from.service { .GitHub => [core.Reach { name: n.clone() } for n in github.repos_reached(from.token)?], .GitLab => gitlab.repos_reached(from)? }
+    match from.service { .GitHub => github.repos_reached(from.token)?, .GitLab => gitlab.repos_reached(from)? }
 }
 
 /// When the token stops working, or 0 when the service did not say.
