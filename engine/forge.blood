@@ -22,6 +22,13 @@ fn access(c: core.Config) -> Access needs { ui.desktop.CredentialHost, std.sys.E
     Access { c: c.clone(), tokens }
 }
 
+/// A connection without a repository, to ask what its token reaches.
+fn Access.connection(a: Access, n: core.Connection) -> Source {
+    let t = ""
+    for (connection, said) in a.tokens { if connection == n.id { t = said.clone() } }
+    Source { repo: core.Repo { id: "", connection: n.id, name: "" }, service: n.service, server: n.server.clone(), token: t }
+}
+
 /// Where a repository's jobs come from. One that was just removed still has runners to sign off.
 fn Access.source(a: Access, id: str) -> Source {
     let repo = a.c.find(id) ?? core.on_github(id)
@@ -32,24 +39,34 @@ fn Access.source(a: Access, id: str) -> Source {
 }
 
 /// The jobs that wait for these runners, and those that they may have.
-fn jobs_open(from: Source) -> Vec<Open> needs { World, std.tasks.Tasks } fails { Trouble } { match from.service { .GitHub => github.jobs_open(from)? } }
+fn jobs_open(from: Source) -> Vec<Open> needs { World, std.tasks.Tasks } fails { Trouble } { match from.service { .GitHub => github.jobs_open(from)?, .GitLab => gitlab.jobs_open(from)? } }
 
 /// The job that a runner had, which may have been one of `maybe`.
-fn job_had_by(from: Source, runner: str, maybe: Vec<core.Job>) -> Option<core.Job> needs { World } fails { Trouble } { match from.service { .GitHub => github.job_had_by(from, runner, maybe)? } }
+fn job_had_by(from: Source, runner: str, maybe: Vec<core.Job>) -> Option<core.Job> needs { World } fails { Trouble } { match from.service { .GitHub => github.job_had_by(from, runner, maybe)?, .GitLab => gitlab.job_had_by(from, runner)? } }
 
-fn job_now(from: Source, id: u64) -> core.Job needs { World } fails { Trouble } { match from.service { .GitHub => github.job_now(from, id)? } }
+fn job_now(from: Source, id: u64) -> core.Job needs { World } fails { Trouble } { match from.service { .GitHub => github.job_now(from, id)?, .GitLab => gitlab.job_now(from, id)? } }
 
 /// Whether the job passed and ran merged code, by the service's word and not the machine's.
-fn passed_on_main(from: Source, id: u64) -> bool needs { World } fails { Trouble } { match from.service { .GitHub => github.passed_on_main(from, id)? } }
+fn passed_on_main(from: Source, id: u64) -> bool needs { World } fails { Trouble } { match from.service { .GitHub => github.passed_on_main(from, id)?, .GitLab => gitlab.passed_on_main(from, id)? } }
 
 /// Saves a finished job's whole log.
-fn save_log(from: Source, id: u64) needs { World } { match from.service { .GitHub => github.save_log(from, id) } }
+fn save_log(from: Source, id: u64) needs { World } { match from.service { .GitHub => github.save_log(from, id), .GitLab => gitlab.save_log(from, id) } }
 
 /// Registers a runner for one job.
-fn sign_up(from: Source, name: str, place: core.Place) -> Ticket needs { World } fails { Trouble } { match from.service { .GitHub => github.sign_up(from, name, place)? } }
+fn sign_up(from: Source, name: str, place: core.Place) -> Ticket needs { World } fails { Trouble } { match from.service { .GitHub => github.sign_up(from, name, place)?, .GitLab => gitlab.sign_up(from, name, place)? } }
 
 /// Fails when the service has just given the runner a job, which is how a retiring runner is kept.
-fn sign_off(from: Source, id: u64) needs { World } fails { Trouble } { if id > 0 { match from.service { .GitHub => github.sign_off(from, id)? } } }
+fn sign_off(from: Source, id: u64) needs { World } fails { Trouble } { if id > 0 { match from.service { .GitHub => github.sign_off(from, id)?, .GitLab => gitlab.sign_off(from, id)? } } }
 
 /// The files that say which jobs there are.
-fn workflows(from: Source) -> Vec<core.Workflow> needs { World } fails { Trouble } { match from.service { .GitHub => github.workflows(from)? } }
+fn workflows(from: Source) -> Vec<core.Workflow> needs { World } fails { Trouble } { match from.service { .GitHub => github.workflows(from)?, .GitLab => [] } }
+
+/// Reads the log of a running job, for a service that has it before the job ends.
+fn read_along(from: Source, id: u64) needs { World } { match from.service { .GitHub => (), .GitLab => gitlab.save_log(from, id) } }
+
+fn repos_reached(from: Source) -> Vec<core.Reach> needs { World } fails { Trouble } {
+    match from.service { .GitHub => [core.Reach { name: n.clone() } for n in github.repos_reached(from.token)?], .GitLab => gitlab.repos_reached(from)? }
+}
+
+/// When the token stops working, or 0 when the service did not say.
+fn token_ends(from: Source) -> i64 needs { World } { match from.service { .GitHub => github.token_ends(from.token), .GitLab => gitlab.token_ends(from) } }

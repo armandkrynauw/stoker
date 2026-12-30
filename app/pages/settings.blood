@@ -70,7 +70,8 @@ fn appearance(m: Model, p: Pal, mut v: ui.View<Msg>) {
 fn github(m: Model, p: Pal, mut v: ui.View<Msg>) {
     section(mut v, "github", "", p) { mut v =>
         if m.st.token {
-            let ends = if m.st.token_ends == 0 { "In your Keychain." } else if m.st.token_ends < m.now { "It no longer works. Paste a new one." } else { "In your Keychain. Stops working ${core.within(m.st.token_ends - m.now)}." }
+            let ended = m.st.account(core.GITHUB).ends
+            let ends = if ended == 0 { "In your Keychain." } else if ended < m.now { "It no longer works. Paste a new one." } else { "In your Keychain. Stops working ${core.within(ended - m.now)}." }
             setting(mut v, "token", "Token", ends, p) { mut v => press_in(mut v, "forget", if m.sure == "token" { "Remove it now?" } else { "Remove" }, p.red, p, .ForgetToken) }
             rule(mut v, "r", p)
             setting(mut v, "replace", "Replace it", "", p) { mut v =>

@@ -58,7 +58,8 @@ f=$(ls -t /opt/stoker/run/said/*.log 2> /dev/null | head -1)
 
 /// A shell as the user that jobs run as, in the folder of the job. Arguments: the terminal's rows and columns.
 pub const LOGIN: str = r#"
-at=$(ls -td /opt/stoker/run/work/*/*/.git 2> /dev/null | head -1); at=${at%/.git}
+# Services put the job's folder at different depths.
+at=; cd /opt/stoker/run/work 2> /dev/null && for i in */*/.git */*/*/.git */*/*/*/.git */*/*/*/*/.git */*/*/*/*/*/.git; do [ -e "$i" ] && { at=$PWD/${i%/.git}; break; }; done
 user=$(id -un 501); typed=$(mktemp)
 # `script` refuses to read from a socket, so what is typed comes through a pipe.
 exec 3<&1
@@ -74,10 +75,10 @@ pub fn home() -> str needs { std.sys.Env } { "${engine.home()}/macos" }
 /// Where the image is that every macOS machine is copied from.
 fn image_dir() -> str needs { std.sys.Env } { "${home()}/ready" }
 
-pub fn launch(name: str, slot: u64, repo: core.Repo) needs { engine.World } fails { engine.Trouble } {
+pub fn launch(name: str, slot: u64, repo: core.Repo, own: str) needs { engine.World } fails { engine.Trouble } {
     let (cpus, memory_gb) = repo.size(.Mac)
     copy_machine(name, image_dir())?
-    engine.run_machine(name, slot, cpus, memory_gb, "mac")?
+    engine.run_machine(name, slot, cpus, memory_gb, "mac", own)?
 }
 
 /// Makes the folder of a machine with a copy of a disk, which takes no space until something is written.

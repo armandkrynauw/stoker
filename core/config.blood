@@ -3,7 +3,13 @@ namespace core
 
 /// A service that has jobs.
 @derive(std.Json, Eq, Copy)
-pub enum Service { GitHub }
+pub enum Service { GitHub, GitLab }
+
+/// Where jobs of a service can run.
+pub fn Service.places(s: Service) -> Vec<Place> { match s { .GitHub => [.Linux, .Mac], .GitLab => [.Mac] } }
+
+/// Whether the service deletes a runner by itself once it had its job.
+pub fn Service.forgets_runners(s: Service) -> bool { s == .GitHub }
 
 /// One account at a service on one server. Its token is in the Keychain.
 @derive(std.Json, Eq)
@@ -65,17 +71,53 @@ pub struct Config {
 /// A repository on GitHub that is added now, with `name` as its id.
 pub fn on_github(name: str) -> Repo { Repo { id: name.clone(), name: name.clone() } }
 
+/// A project on GitLab, known by the number that never changes.
+pub fn on_gitlab(connection: u64, number: u64, name: str) -> Repo { Repo { id: "$connection-$number", connection, number, name: name.clone() } }
+
+pub fn Config.service(c: Config, repo: Repo) -> Service {
+    for n in c.connections { if n.id == repo.connection { return n.service } }
+    .GitHub
+}
+
+/// Whether jobs of the repository with this id may run in this kind of place.
+pub fn Config.allows(c: Config, id: str, place: Place) -> bool {
+    let .Some(r) = c.find(id) else { return false }
+    c.service(r).places().contains(place) && (place == .Linux || r.macos)
+}
+
 pub fn Config.has(c: Config, id: str) -> bool { c.repos.any { r => r.id == id } }
 pub fn Config.find(c: Config, id: str) -> Option<Repo> {
     for r in c.repos { if r.id == id { return .Some(r.clone()) } }
     .None
 }
 
-/// Whether jobs of the repository with this id may run in this kind of place.
-pub fn Config.allows(c: Config, id: str, place: Place) -> bool { if c.find(id) is .Some(r) { place == .Linux || r.macos } else { false } }
 
 /// What a repository is called now. One that was removed goes by its id.
 pub fn Config.name(c: Config, id: str) -> str { if c.find(id) is .Some(r) { r.name.clone() } else { id.clone() } }
+
+/// The web page of a repository or a job is on this server, under this name.
+pub fn Config.page(c: Config, repo: Repo) -> str {
+    "${c.server(repo)}/${repo.name}"
+}
+
+pub fn Config.server(c: Config, repo: Repo) -> str {
+    for n in c.connections { if n.id == repo.connection { return n.server.clone() } }
+    "https://github.com"
+}
+
+pub fn Service.name(s: Service) -> str { match s { .GitHub => "GitHub", .GitLab => "GitLab" } }
+
+/// The address of a server as it is kept, from what somebody typed. A token only goes to a server over HTTPS, so others are refused.
+pub fn clean_server(typed: str) -> Option<str> {
+    let t = typed.trim().lower()
+    if t.is_empty() { return .Some("https://gitlab.com") }
+    if t.contains("://") && !t.starts_with("https://") { return .None }
+    let rest = t.replace("https://", "")
+    while rest.ends_with("/") { rest = rest[0..rest.len() - 1].clone() }
+    if rest.is_empty() { return .None }
+    for i in 0..rest.len() { let c = rest.byte(i); if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == ':' || c == '/' || c == '_') { return .None } }
+    .Some("https://$rest")
+}
 
 /// Two services can give the same number to different jobs, so the connection is part of a job's own id. GitHub's stay as they are.
 pub fn job_id(connection: u64, number: u64) -> u64 { (connection - GITHUB) << 48 | number }

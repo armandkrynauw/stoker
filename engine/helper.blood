@@ -22,7 +22,9 @@ pub struct Meter { cpu_ns: u64 = 0, measured_ns: i64 = 0, mac_busy: u64 = 0, mac
 struct Memory {
     busy_at: i64 = 0
     awake_at: i64 = 0
+    /// When the services were last asked what the tokens reach, and what was wrong then.
     reached_at: i64 = 0
+    unreached: str = ""
     version_at: i64 = 0
     version: str = ""
     /// Repositories that had trouble, and when a runner may start for each again.
@@ -125,7 +127,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     for o in take_orders() { obey(o, mut s, mut m) }
     if !s.version.is_empty() && now() - s.update.at > LOOK_SECONDS { s.update = look_for_update(s.update) }
     s.images = []
-    for r in c.repos { s.images.push(image_of(r.id, mut m)) }
+    for r in c.repos { if c.allows(r.id, .Linux) { s.images.push(image_of(r.id, mut m)) } }
     // One that nobody uses any more stays until the owner deletes it, because it takes long to make.
     if c.repos.any({ r => r.macos }) { s.images.push(image_of(core.MACOS, mut m)) } else if read_image(core.MACOS).build != .Missing { s.images.push(read_image(core.MACOS)) }
     drop_disks(c)
@@ -136,14 +138,14 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
         s.runners.retain { r => r.phase != .Ready }
         reconcile(mut s, mut m, a)
         see_starts(mut s, mut m, a)
-        for r in mut s.runners { probe(mut r) }
+        for r in mut s.runners { probe(mut r, a) }
         finish(mut s, mut m, a)
         return
     }
     // Free places are filled first. What takes long and nobody waits for comes after.
     reconcile(mut s, mut m, a)
     see_starts(mut s, mut m, a)
-    for r in mut s.runners { probe(mut r) }
+    for r in mut s.runners { probe(mut r, a) }
     watch(c, mut s, mut m, a)
     for r in mut s.runners { give_up(mut r, a) }
     finish(mut s, mut m, a)
@@ -153,7 +155,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     if s.hold == LOW_DISK { for r in c.repos { std.sys.Fs.remove(kept_path(r.id)) ?? () } }
     for step in core.plan(c, s.runners, ready, s.hold.is_empty(), now(), if s.image(core.MACOS).build == .Building { 1 } else { 0 }) {
         match step {
-            .Start { repo, place } => if built(s, repo, place) && !rests(m, repo) { if c.find(repo) is .Some(r) { start(r, place, mut s, mut m) } }
+            .Start { repo, place } => if built(s, repo, place) && !rests(m, repo) { if c.find(repo) is .Some(r) { start(c, r, place, mut s, mut m) } }
             .Retire { name } => retire(name, mut s, a)
         }
     }
@@ -161,15 +163,28 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     // The window need not wait for the rest. A problem that the rest may find again stays until then.
     save("${home()}/state.json", core.State { beat: now(), problem: if s.problem.is_empty() { was } else { s.problem.clone() }, ..s.clone() })
     settle(c, mut s, m, a)
-    try { if now() - m.reached_at > 300 { learn(c, mut s, a)?; m.reached_at = now() } } catch { Trouble { said } => s.problem = said.clone() }
+    if now() - m.reached_at > if m.unreached.is_empty() { 300 } else { 30 } {
+        m.reached_at = now()
+        dismiss_again(c, mut s, a)
+        m.unreached = try { learn(c, mut s, a)?; "" } catch { Trouble { said } => said.clone() }
+    }
+    if s.problem.is_empty() { s.problem = m.unreached.clone() }
     if c.awake { rest_later(s, mut m) }
 }
 
 /// Reads what changes slowly: what the token reaches, when it ends, and the workflow files.
 fn learn(c: core.Config, mut s: core.State, a: Access) needs { World } fails { Trouble } {
-    let t = a.source("").token
-    s.reachable = github.repos_reached(t)?
-    s.token_ends = github.token_ends(t)
+    let reached: Vec<core.Reach> = []
+    let why = ""
+    s.accounts = []
+    for n in c.connections {
+        let from = a.connection(n)
+        s.accounts.push(core.Account { connection: n.id, token: !from.token.is_empty(), ends: if from.token.is_empty() { 0 } else { token_ends(from) } })
+        if from.token.is_empty() { continue }
+        // One service that does not answer must not hide what the others have.
+        for r in try { repos_reached(from)? } catch { Trouble { said } => { why = said.clone(); [r.clone() for r in s.reachable if r.connection == n.id] } } { reached.push(r.clone()) }
+    }
+    s.reachable = move reached
     s.workflows = []
     for r in c.repos { for w in workflows(a.source(r.id)) ?? [] { s.workflows.push(w.clone()) } }
     // GitHub's answers about runs that are long over.
@@ -177,6 +192,7 @@ fn learn(c: core.Config, mut s: core.State, a: Access) needs { World } fails { T
     // Older versions of runners.
     let _ = run("/usr/bin/find", ["${home()}/tools", "-type", "f", "-mtime", "+14", "-delete"]) ?? ""
     s.downloads_mb = size_mb("${home()}/cache") + size_mb("${home()}/base") + size_mb("${home()}/kept") + size_mb("${home()}/tools")
+    if !why.is_empty() { fail trouble(why) }
 }
 
 fn startable(s: core.State, m: Memory) -> Vec<core.Job> needs { std.sys.Clock } { [j.clone() for j in s.waiting if built(s, j.repo, j.place) && !rests(m, j.repo)] }
@@ -254,7 +270,7 @@ fn reconcile(mut s: core.State, mut m: Memory, a: Access) needs { World } {
         // `see_starts` finds out when one that starts has failed.
         if r.phase == .Starting || ours.any({ o => o.name == r.name && o.alive }) { continue }
         if r.job is .Some(j) { s.unsettled.push(j.clone()) }
-        sign_off(a.source(r.repo), r.github) ?? ()
+        dismiss(r, mut s.leaving, a)
         gone.push(r.name.clone())
     }
     s.runners.retain { r => !gone.contains(r.name) }
@@ -277,7 +293,7 @@ fn watch(c: core.Config, mut s: core.State, mut m: Memory, a: Access) needs { Wo
         for o in open {
             let j = o.job
             if j.outcome == .Waiting {
-                if c.allows(j.repo, j.place) { waiting.push(j.clone()) } else { s.problem = "${r.name} has a job for macOS, which is off for it." }
+                if c.allows(j.repo, j.place) { waiting.push(j.clone()) } else { s.problem = "${r.name} has a job for macOS. Turn on macOS on its page to let it run." }
                 continue
             }
             if j.outcome != .Running { continue }
@@ -302,7 +318,7 @@ fn watch(c: core.Config, mut s: core.State, mut m: Memory, a: Access) needs { Wo
 }
 
 /// Reads one runner's use of the CPU and memory, and whether it has ended.
-fn probe(mut r: core.Runner) needs { World } {
+fn probe(mut r: core.Runner, a: Access) needs { World } {
     if r.phase == .Starting { return }
     let .Some(l) = look_at(r.place, r.name) else { if r.silent == 0 { r.silent = now() }; return }
     r.silent = 0
@@ -312,7 +328,7 @@ fn probe(mut r: core.Runner) needs { World } {
     note_load(mut r, l.use)
     if r.job is .Some(j) {
         let said = heard(r.place, r.name)
-        if !said.is_empty() { std.sys.Fs.write_atomic(log_path("job-${j.id}"), said) ?? () }
+        if said.is_empty() { read_along(a.source(j.repo), j.id) } else { std.sys.Fs.write_atomic(log_path("job-${j.id}"), said) ?? () }
     }
 }
 
@@ -350,15 +366,31 @@ fn finish(mut s: core.State, mut m: Memory, a: Access) needs { World } {
             s.unsettled.push(core.Job { memory_gb: r.memory_gb, cpus: r.cpus, ..j.clone() })
             try { if r.silent == 0 && r.merged && passed_on_main(a.source(r.repo), j.id)? { keep_downloads(r.place, r.name, r.repo, r.kept)? } } catch { Trouble { .. } => () }
         } else {
-            sign_off(a.source(r.repo), r.github) ?? ()
             // Without a pause, a runner that cannot work would be replaced for ever.
             rest(mut m, r.repo, 60)
             m.failed_at = now()
             m.failed = "A runner stopped before it took a job. Trying again in a minute."
         }
         clear(r.place, r.name)
+        if had is .None || !a.source(r.repo).service.forgets_runners() { dismiss(r, mut s.leaving, a) }
     }
     s.runners.retain { r => r.phase != .Stopping }
+}
+
+/// Has the service delete a runner that has ended here. When that fails, the helper tries again later.
+fn dismiss(r: core.Runner, mut leaving: Vec<core.Leaving>, a: Access) needs { World } {
+    let from = a.source(r.repo)
+    try { sign_off(from, r.github)? } catch { Trouble { .. } => { if !from.service.forgets_runners() { leaving.push(core.Leaving { repo: r.repo.clone(), id: r.github, since: now() }) } } }
+}
+
+/// Tries again to have runners deleted. A service that lost sight of a runner keeps its job for hours before it gives up.
+fn dismiss_again(c: core.Config, mut s: core.State, a: Access) needs { World } {
+    let still: Vec<core.Leaving> = []
+    for l in s.leaving {
+        if !c.has(l.repo) || now() - l.since > 6 * 86400 { continue }
+        try { sign_off(a.source(l.repo), l.id)? } catch { Trouble { .. } => still.push(l.clone()) }
+    }
+    s.leaving = move still
 }
 
 /// Asks how finished jobs ended.
@@ -389,11 +421,11 @@ fn drop_logs(s: core.State) needs { World, Kept } {
 }
 
 /// Boots a machine, and leaves the rest of the start to a process of its own, so that nothing else waits for it.
-fn start(repo: core.Repo, place: core.Place, mut s: core.State, mut m: Memory) needs { World } {
+fn start(c: core.Config, repo: core.Repo, place: core.Place, mut s: core.State, mut m: Memory) needs { World } {
     let slot = core.free_slot(s.runners)
     let name = "$RUNS${std.sys.Clock.wall().ns / 1_000_000 % 100_000_000}$slot"
     try {
-        let kept = launch(place, name, slot, repo)?
+        let kept = launch(place, name, slot, repo, core.address_of(c.server(repo)))?
         let _ = run("/bin/sh", ["-c", "nohup \"$$0\" light \"$$1\" \"$$2\" >/dev/null 2>&1 &", self_path(), name.clone(), repo.id.clone()])?
         let (cpus, memory_gb) = repo.size(place)
         s.runners.push(core.Runner { name, repo: repo.id.clone(), place, slot, since: now(), cpus, memory_gb, kept })
@@ -436,7 +468,7 @@ fn see_starts(mut s: core.State, mut m: Memory, a: Access) needs { World } {
         if at.github > 0 { r.github = at.github }
         if at.up { r.phase = .Ready; r.since = now(); continue }
         if at.why.is_empty() && now() - r.since < START_SECONDS { continue }
-        sign_off(a.source(r.repo), r.github) ?? ()
+        dismiss(r, mut s.leaving, a)
         clear(r.place, r.name)
         not_started(mut m, r.repo, if at.why.is_empty() { "It took too long." } else { at.why })
         gone.push(r.name.clone())

@@ -33,7 +33,7 @@ pub enum Msg {
     /// Opens or closes a run in the list of jobs.
     Fold { run: str, open: bool },
     Search(str),
-    Add(str),
+    Add(core.Reach),
     Remove(str),
     EditScript(str),
     Rebuild(str),
@@ -302,10 +302,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Sheet(no) => m.sheet = no
         .Fold { run, open } => { m.folds.retain { f => f.0 != run }; m.folds.push((move run, open)) }
         .Search(words) => m.search = move words
-        .Add(repo) => {
-            if !m.cfg.has(repo) { m.cfg.repos.push(core.on_github(repo)); m.todo.push(.Save) }
+        .Add(found) => {
+            let repo = found.repo(m.cfg)
+            let id = repo.id.clone()
+            if !m.cfg.has(id) { m.cfg.repos.push(move repo); m.todo.push(.Save) }
             m.search = ""
-            m.page = .Setup(move repo)
+            m.page = .Setup(move id)
         }
         .Remove(repo) => {
             if sure != repo { m.sure = move repo; return }

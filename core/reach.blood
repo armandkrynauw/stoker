@@ -51,3 +51,11 @@ pub fn pass_on(head: Vec<str>, path: str) -> str {
     }
     "${std.text.join(kept, "\r\n")}\r\nConnection: close\r\n\r\n"
 }
+
+/// `host:port` of a server's address, such as `https://gitlab.com`.
+pub fn address_of(server: str) -> str {
+    let secure = server.starts_with("https://")
+    let rest = server.split("://")
+    let host = rest[rest.len() - 1].split("/")[0].lower()
+    if host.contains(":") { host } else if secure { "$host:443" } else { "$host:80" }
+}

@@ -13,8 +13,9 @@ fn read_use(cpu: str, memory: str) -> Use { Use { cpu_usec: std.num.parse_u64(cp
 @derive(Copy)
 pub struct Look { ended: bool, taken: bool, use: Use }
 
-/// Starts a place without waiting for it. Answers which version of the kept downloads it got.
-fn launch(place: core.Place, name: str, slot: u64, repo: core.Repo) -> i64 needs { World } fails { Trouble } { match place { .Linux => linux.launch(name, slot, repo)?, .Mac => { macos.launch(name, slot, repo)?; 0i64 } } }
+/// Starts a place without waiting for it. Answers which version of the kept downloads it got. `own` is the `host:port` of the server
+/// that the job comes from, which it may reach even on the local network.
+fn launch(place: core.Place, name: str, slot: u64, repo: core.Repo, own: str) -> i64 needs { World } fails { Trouble } { match place { .Linux => linux.launch(name, slot, repo)?, .Mac => { macos.launch(name, slot, repo, own)?; 0i64 } } }
 
 /// Waits until the place is there, and starts the runner in it for one job.
 fn light(place: core.Place, name: str, t: Ticket) needs { World } fails { Trouble } { match place { .Linux => linux.light(name, t)?, .Mac => macos.light(name, t)? } }
