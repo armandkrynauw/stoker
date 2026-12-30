@@ -212,3 +212,16 @@ test "the time that graphs are drawn at never goes back" {
     m.set_clock(12_345)
     assert m.now == 12 && m.part == 1.0
 }
+
+test "the link for a new token can be copied for another browser" {
+    let m = Model {}
+    click(mut m, .Server("gitlab.example.com"))
+    click(mut m, .NewToken(0))
+    click(mut m, .CopyTokenLink(0))
+    let link = "https://gitlab.example.com$GITLAB_TOKEN"
+    assert m.todo == [Task.Visit(link.clone()), Task.Copy(link)] && m.copied == "token-0"
+    click(mut m, .Server("not a server"))
+    m.todo = []
+    click(mut m, .CopyTokenLink(0))
+    assert m.todo.is_empty() && m.copied.is_empty() && m.note == BAD_SERVER
+}

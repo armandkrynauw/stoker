@@ -154,7 +154,7 @@ fn send_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
                 say(mut v, "code", asks(m.service(repo)), 13.0, ui.FACE_MONO, p.text)
                 say(mut v, "how", "Put this in each job that should run on this Mac, then push.", 12.0, REG, p.soft)
             }
-            press(mut v, "copy", if m.copied { "Copied" } else { "Copy" }, p, .CopyLabel(m.service(repo)))
+            press(mut v, "copy", if m.copied == "label" { "Copied" } else { "Copy" }, p, .CopyLabel(m.service(repo)))
         }
         for w in m.st.workflows {
             if w.repo != repo { continue }

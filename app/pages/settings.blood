@@ -80,12 +80,16 @@ fn connection(m: Model, id: u64, title: str, p: Pal, mut v: ui.View<Msg>) {
         }
         setting(mut v, "replace", if a.token { "Replace it" } else { "Token" }, if a.token { "" } else { "Stoker needs one to run jobs." }, p) { mut v =>
             v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
-                press(mut v, "new", "Create new", p, .NewToken(id))
-                press(mut v, "paste", "Paste new", p, .PasteToken(id))
+                press(mut v, "new", "Create", p, .NewToken(id))
+                copy_link(m, id, p, mut v)
+                press(mut v, "paste", "Paste", p, .PasteToken(id))
             }
         }
     }
 }
+
+/// For someone who is signed in with another browser than the one that macOS opens.
+fn copy_link(m: Model, id: u64, p: Pal, mut v: ui.View<Msg>) { press(mut v, "link", if m.copied == "token-$id" { "Copied" } else { "Copy link" }, p, .CopyTokenLink(id)) }
 
 /// Every GitLab server that is connected, and a place for one more.
 fn gitlab(m: Model, p: Pal, mut v: ui.View<Msg>) {
@@ -98,6 +102,7 @@ fn gitlab(m: Model, p: Pal, mut v: ui.View<Msg>) {
             v.field("address", "https://gitlab.com", m.server, ui.FieldSpec { h: .Fixed(34.0), style: st }) { move s => Msg.Server(move s) }
             v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
                 primary(mut v, "new", "Create token", p, .NewToken(0))
+                copy_link(m, 0, p, mut v)
                 press(mut v, "paste", "Paste token", p, .PasteToken(0))
             }
         }
