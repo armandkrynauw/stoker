@@ -5,8 +5,7 @@ namespace engine.macos
 
 /// The most that a machine can put on its disk. It takes no space on the Mac until then.
 const DISK_GB: u32 = 120
-/// What the Mac must have free to download and install macOS, and for the second layer.
-const ROOM_GB: u64 = 60
+/// What the Mac must have free for the second layer.
 const LAYER_GB: u64 = 25
 
 /// Downloads macOS, and goes on where an earlier try stopped. $1: the folder. $2: Apple's address of the file.
@@ -182,6 +181,12 @@ pub fn recipe() -> u64 needs { engine.World } {
 /// Makes the next build look for a newer macOS.
 pub fn renew() needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.remove("${clean_dir()}/at") ?? () }
 
+/// Deletes what a build that was stopped left, and answers whether an image from before it is there.
+pub fn keep_old() -> bool needs { engine.World } {
+    let _ = engine.run("/bin/sh", ["-c", "cd \"$$0\" || exit 0; [ -d ready ] || [ ! -d old ] || mv old ready; rm -rf download next old", home()]) ?? ""
+    std.sys.Fs.exists(image_dir()) ?? false
+}
+
 /// Deletes the image, with the copy of macOS that it was made from.
 pub fn forget() needs { engine.World } {
     std.sys.Fs.remove_tree(home()) ?? ()
@@ -222,7 +227,7 @@ pub fn build(mut image: core.Image, draft: str, script: str, log: str) -> str ne
 
 /// Installs macOS and makes it ready for the second layer.
 fn make_clean(mut image: core.Image, draft: str, at: str, program: str, log: str) needs { engine.World, engine.Installer } fails { engine.Trouble } {
-    need_room(ROOM_GB)?
+    need_room(core.MACOS_ROOM_GB)?
     let downloads = "${home()}/download"
     let _ = engine.run("/bin/bash", ["-c", "exec >> \"$$0\" 2>&1; $FETCH_MACOS", log.clone(), downloads.clone(), at.clone()], 86_400)?
     engine.reach(mut image, .Install)
@@ -274,7 +279,7 @@ fn on_disk(name: str, script: str, program: str, log: str) needs { engine.World 
 }
 
 fn need_room(gb: u64) needs { engine.World } fails { engine.Trouble } {
-    let free = (std.num.parse_u64((engine.run("/bin/sh", ["-c", "df -k \"$$0\" | awk 'NR==2 {print $$4}'", engine.home()]) ?? "").trim()) ?? 0) * 1024 / 1_000_000_000
+    let free = engine.free_gb()
     if free < gb { fail engine.trouble("The macOS image needs $gb GB of free space while it is prepared, and this Mac has $free GB.") }
 }
 

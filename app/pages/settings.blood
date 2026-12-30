@@ -109,15 +109,17 @@ fn macos(m: Model, p: Pal, mut v: ui.View<Msg>) {
     let used = m.cfg.repos.any { r => r.macos == .Some(.Mac) }
     let there = m.st.image(core.MACOS).build != .Missing
     say(mut v, "about", "Jobs that ask for ${core.MAC_LABEL} run in the sandbox on this Mac, or each in a new virtual machine. All virtual machines are copied from one image, and Apple allows two at a time on one Mac.", 13.0, REG, p.soft)
-    if used || there { image_card(m, core.MACOS, "Runner image", p, mut v) }
+    let stops = !used && m.st.image(core.MACOS).build == .Building
+    if stops { say(mut v, "stops", "Stopping the setup of the virtual machine.", 13.0, REG, p.soft) } else if used || there { image_card(m, core.MACOS, "Runner image", p, mut v) }
     section(mut v, "who", "Repositories", p) { mut v =>
         for i in 0..m.cfg.repos.len() {
             let r = m.cfg.repos[i].clone()
             if i > 0 { rule(mut v, "r-${r.id}", p) }
             setting(mut v, r.id, core.short(r.name), "", p) { mut v => macos_choice(m, r, p, mut v) }
+            macos_question(m, r.id, p, mut v)
         }
     }
-    if there && !used {
+    if there && !used && !stops {
         v.row("end", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
             press_in(mut v, "remove", if m.sure == core.MACOS { "Delete it now?" } else { "Delete image" }, p.red, p, .ForgetMacOS)
             say(mut v, "what", if m.sure == core.MACOS { "macOS is downloaded again when a virtual machine needs it." } else { "No repository uses it." }, 12.5, REG, p.soft)

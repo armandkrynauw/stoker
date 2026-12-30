@@ -42,6 +42,50 @@ test "the macOS image outlives its last repository until the owner deletes it" {
     assert m.st.image(core.MACOS).build == .Missing
 }
 
+test "virtual machines are set up only after an answer, and cancelling goes back to where jobs ran before" {
+    let c = core.Config { repos: [core.Repo { macos: .Some(.MacSandbox), ..core.on_github("a/b") }, core.on_github("a/c")] }
+    let m = Model { cfg: c.clone() }
+    click(mut m, .MacOS { repo: "a/b", place: .Some(.Mac) })
+    assert m.cfg == c && m.todo == [Task.Room] && m.ask is .Some(_)
+    // The same click again is no answer.
+    click(mut m, .MacOS { repo: "a/b", place: .Some(.Mac) })
+    assert m.cfg == c && m.ask is .Some(_)
+    click(mut m, .MacOS { repo: "a/b", place: .Some(.MacSandbox) })
+    click(mut m, .Sure)
+    assert m.cfg == c && m.ask is .None
+    click(mut m, .MacOS { repo: "a/b", place: .Some(.Mac) })
+    click(mut m, .Sure)
+    assert m.cfg.repos[0].macos == .Some(.Mac)
+    m.st.images = [core.Image { repo: core.MACOS, build: .Building }]
+    // Once it is prepared for one repository, another may use it too.
+    click(mut m, .MacOS { repo: "a/c", place: .Some(.Mac) })
+    assert m.cfg.repos[1].macos == .Some(.Mac)
+    click(mut m, .MacOS { repo: "a/c", place: .None })
+    assert m.cfg.repos[1].macos is .None
+    // The last one to leave would lose the download.
+    click(mut m, .MacOS { repo: "a/b", place: .None })
+    assert m.cfg.repos[0].macos == .Some(.Mac) && m.ask is .Some(_)
+    click(mut m, .CancelMacOS)
+    assert m.cfg.repos[0].macos == .Some(.Mac)
+    click(mut m, .CancelMacOS)
+    assert m.cfg == c && m.st.image(core.MACOS).build == .Missing
+}
+
+test "cancelling a later build keeps the image from before" {
+    let c = core.Config { repos: [core.Repo { macos: .Some(.Mac), ..core.on_github("a/b") }] }
+    let m = Model { cfg: c.clone(), st: core.State { images: [core.Image { repo: core.MACOS, build: .Building, version: "macOS 26" }] } }
+    click(mut m, .CancelMacOS)
+    click(mut m, .CancelMacOS)
+    assert m.cfg == c && m.st.image(core.MACOS).build == .Ready && m.todo == [Task.Order(core.Order { verb: .StopBuild, name: core.MACOS })]
+}
+
+test "only a closed repository starts with the sandbox" {
+    let m = Model { st: core.State { token: true } }
+    click(mut m, .Add(core.Reach { name: "a/b", closed: true }))
+    click(mut m, .Add(core.Reach { name: "a/c" }))
+    assert m.cfg.repos[0].macos == .Some(.MacSandbox) && m.cfg.repos[1].macos is .None
+}
+
 test "choosing a repository leads on to its setup" {
     let m = Model { st: core.State { token: true } }
     assert m.home() == .Setup("")

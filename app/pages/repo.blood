@@ -46,9 +46,10 @@ fn macos_card(m: Model, id: str, title: str, p: Pal, mut v: ui.View<Msg>) {
     let i = m.st.image(core.MACOS)
     section(mut v, "macos", title, p) { mut v =>
         setting(mut v, "on", "Run macOS jobs", "For jobs with ${if m.service(id) == .GitHub { "runs-on: ${core.MAC_LABEL}" } else { asks(.GitLab) }}.", p) { mut v => macos_choice(m, r, p, mut v) }
+        if asks_about(m, id) { macos_question(m, id, p, mut v); return }
         rule(mut v, "r", p)
         match r.macos {
-            .None => setting(mut v, "state", "Two ways to run them", "The sandbox needs no download and uses this Mac's own Xcode. A virtual machine is closed off better, but takes a download of 20 GB and about 30 GB of space.", p) { mut v => v.spacer("none", .Fixed(0.0), .Fixed(0.0)) }
+            .None => setting(mut v, "state", "Two ways to run them", "The sandbox needs no download and uses this Mac's own Xcode. A virtual machine is closed off better, but takes a download of ${core.MACOS_DOWNLOAD_GB} GB and about ${core.MACOS_KEEPS_GB} GB of space.", p) { mut v => v.spacer("none", .Fixed(0.0), .Fixed(0.0)) }
             .Some(.Mac) => {
                 let (state, about) = match i.build {
                     .Ready => ("Ready", "Has ${i.version}. Each machine gets at least 4 CPUs and 8 GB of memory.")
@@ -59,6 +60,33 @@ fn macos_card(m: Model, id: str, title: str, p: Pal, mut v: ui.View<Msg>) {
                 setting(mut v, "state", state, about, p) { mut v => press(mut v, "see", "Open image", p, .Go(.Settings(.MacOS))) }
             }
             .Some(_) => setting(mut v, "state", "Ready", "Jobs run on this Mac itself and can't reach your files, your keychains or your local network. That is weaker than a virtual machine, so only run code you trust.", p) { mut v => v.spacer("none", .Fixed(0.0), .Fixed(0.0)) }
+        }
+    }
+}
+
+fn asks_about(m: Model, repo: str) -> bool { if m.ask is .Some(a) { a.repo == repo } else { false } }
+
+/// Says what a choice costs before anything happens: a long download, or the loss of one.
+fn macos_question(m: Model, repo: str, p: Pal, mut v: ui.View<Msg>) {
+    let .Some(a) = m.ask else { return }
+    if a.repo != repo { return }
+    let starts = a.place == .Some(.Mac)
+    let free = m.free_gb ?? 0
+    let fits = !starts || m.free_gb is .None || free >= core.MACOS_ROOM_GB
+    let (title, about) = if !starts { ("Stop preparing the virtual machine?", "What was downloaded is deleted.") } else {
+        let now = if m.free_gb is .None { "" } else { " This Mac has $free GB free." }
+        let then = if fits { "You can cancel the setup at any time." } else { "The sandbox needs none of this." }
+        (if fits { "Set up virtual machines?" } else { "Not enough free space" }, "Stoker downloads ${core.MACOS_DOWNLOAD_GB} GB from Apple and prepares an image, which takes about half an hour. It needs ${core.MACOS_ROOM_GB} GB of free space meanwhile, and keeps about ${core.MACOS_KEEPS_GB} GB.$now $then")
+    }
+    rule(mut v, "q-$repo", p)
+    v.col("question", ui.Box { h: .Hug, gap: 12.0, pad: ui.Insets.xy(16.0, 14.0) }) { mut v =>
+        v.col("words", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
+            say(mut v, "title", title, 13.0, MED, p.text)
+            say(mut v, "about", about, 12.0, REG, p.soft)
+        }
+        v.row("do", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+            if fits { primary(mut v, "yes", if starts { "Download and set up" } else { "Stop and switch" }, p, .Sure) }
+            press(mut v, "no", if !starts { "Keep preparing" } else if fits { "Not now" } else { "OK" }, p, .MacOS { repo: repo.clone(), place: m.runs_macos(repo) })
         }
     }
 }
@@ -86,6 +114,12 @@ fn image_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
             .Building => {
                 stages(m, i, p, mut v)
                 rule(mut v, "r", p)
+                if mac {
+                    let sure = m.sure == CANCEL_MACOS
+                    let about = if !i.is_first() { "Jobs keep using the image from before." } else if !sure { "What was downloaded is deleted." } else if m.cfg.repos.all({ r => r.macos != .Some(.Mac) || m.place_before(r.id) == .Some(.MacSandbox) }) { "What was downloaded is deleted, and jobs run in the sandbox again." } else { "What was downloaded is deleted, and macOS jobs are off until you choose again." }
+                    setting(mut v, "cancel", "Cancel the setup", about, p) { mut v => press_in(mut v, "do", if sure { "Cancel it now?" } else { "Cancel" }, p.red, p, .CancelMacOS) }
+                    rule(mut v, "c", p)
+                }
                 // As high as a full log from the start, so that the page stays still while it fills.
                 v.col("log", ui.Box { h: .Fixed(LOG_LINES.to_f32() * 18.0 + 23.0) }) { mut v => code(mut v, m.log, p) }
             }

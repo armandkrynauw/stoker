@@ -170,6 +170,9 @@ fn largest(c: core.Config) -> u64 {
 }
 
 /// Why the Mac should not take on more work, or empty.
+/// What the disk that Stoker keeps its files on has free, in GB.
+pub fn free_gb() -> u64 needs { std.sys.Process, std.sys.Env } { (std.num.parse_u64((run("/bin/sh", ["-c", "df -k \"$$0\" | awk 'NR==2 {print $$4}'", home()]) ?? "").trim()) ?? 0) * 1024 / 1_000_000_000 }
+
 fn hold_reason(c: core.Config) -> str needs { World } {
     if !c.on_battery && (run("/usr/bin/pmset", ["-g", "batt"]) ?? "").contains("'Battery Power'") { return "On battery" }
     // What macOS could hand out now, as a percentage of all memory.

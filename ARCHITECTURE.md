@@ -83,6 +83,8 @@ A job with the `stoker-macos` label gets a copy of macOS to itself. Apple allows
 
 A new Xcode or a changed script only makes the second layer again. **Prepare again** also makes the first one again if Apple has a newer macOS. The image that is there stays in use until the new one is ready.
 
+The window asks before a first setup starts, and says what it costs. The helper stops that setup as soon as no repository wants virtual machines, and deletes all of it. A later one stops with the order `StopBuild`, and the image from before is used again. `stop_macos_build` ends the build with every process that it started.
+
 A macOS machine has no network. Its network card leads nowhere, and `stoker guest`, which macOS starts inside the machine, offers a proxy there. Each connection goes over a virtual socket to `door.blood` on the Mac, which looks up the name itself and connects only to addresses on the internet. So a job reaches neither the Mac nor the local network, and also not when it becomes root. macOS and most programs use the proxy by themselves. A program that ignores it has no connection.
 
 The runner starts in the session of the user that macOS logs in, because signing and opening windows only work there.

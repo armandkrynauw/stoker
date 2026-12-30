@@ -158,6 +158,7 @@ fn read_jobs(mut m: Model) needs { engine.Kept, std.sys.Process } fails { sql.Er
 fn carry_out(t: Task, mut m: Model) needs { engine.World, engine.Kept, ui.desktop.CredentialHost } {
     match t {
         .Save => keep(mut m)
+        .Room => m.free_gb = .Some(engine.free_gb())
         .Order(o) => engine.send_order(o)
         .Visit(url) => engine.visit(url)
         .EditScript(repo) => engine.edit_script(repo)

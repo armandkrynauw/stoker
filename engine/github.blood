@@ -63,7 +63,7 @@ fn understand<T: std.Json>(text: str) -> T fails { engine.Trouble } {
     try { std.json.decode<T>(text)? } catch { std.json.Bad { .. } => fail engine.trouble("GitHub's answer was not understood") }
 }
 
-@derive(std.Json) struct GhRepo { full_name: str, archived: bool = false }
+@derive(std.Json) struct GhRepo { full_name: str, archived: bool = false, private: bool = false }
 @derive(std.Json) struct GhRunner { id: u64, name: str, status: str, busy: bool }
 @derive(std.Json) struct GhRunners { runners: Vec<GhRunner> }
 @derive(std.Json) struct GhRun { id: u64, event: str = "", head_branch: Option<str> = .None }
@@ -120,14 +120,14 @@ pub fn token_ends(token: str) -> i64 needs { engine.World } {
     engine.seconds_of(said.trim().replace(" UTC", "Z").replace(" ", "T"))
 }
 
-pub fn repos_reached(token: str) -> Vec<str> needs { engine.World } fails { engine.Trouble } {
-    let names: Vec<str> = []
+pub fn repos_reached(token: str) -> Vec<core.Reach> needs { engine.World } fails { engine.Trouble } {
+    let found: Vec<core.Reach> = []
     for n in 1..11 {
         let page = understand<Vec<GhRepo>>(call("GET", "/user/repos?per_page=100&sort=pushed&page=$n", "", token)?)?
-        for r in page { if !r.archived { names.push(r.full_name.clone()) } }
+        for r in page { if !r.archived { found.push(core.Reach { name: r.full_name.clone(), closed: r.private }) } }
         if page.len() < 100 { break }
     }
-    names
+    found
 }
 
 /// Starts GitHub's runner for one job on macOS. Prebuilt tools expect to be in a folder with this name.
