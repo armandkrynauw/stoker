@@ -211,7 +211,7 @@ pub fn State.image(s: State, repo: str) -> Image {
 }
 
 @derive(std.Json, Eq, Copy)
-pub enum Verb { Stop, Rebuild, Refresh, LookForUpdate, InstallUpdate }
+pub enum Verb { Stop, Rebuild, ForgetMacOS, Refresh, LookForUpdate, InstallUpdate }
 
 /// One request from the window to the helper.
 @derive(std.Json, Eq)

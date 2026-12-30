@@ -284,6 +284,7 @@ test "macOS jobs run only where the owner allows it, and no more than two at a t
     assert plan(c, [], [mac(1, "a/a"), mac(2, "b/b")], true, 0) == [start.clone()]
     assert plan(c, [], [mac(1, "a/a"), mac(2, "a/a"), mac(3, "a/a"), job(4, "b/b")], true, 0) == [start.clone(), start.clone(), Move.Start { repo: "b/b" }]
     assert plan(c, [mac_up("x", .Busy), mac_up("y", .Stopping)], [mac(1, "a/a")], true, 0).is_empty()
+    assert plan(c, [mac_up("x", .Busy)], [mac(1, "a/a"), mac(2, "a/a")], true, 0, 1).is_empty()
     // A Linux runner that is ready is no use to a macOS job.
     assert plan(c, [runner("x", "a/a", .Ready)], [mac(1, "a/a")], true, 0) == [start.clone()]
     assert plan(c, [mac_up("x", .Ready)], [mac(1, "a/a")], true, 0).is_empty()

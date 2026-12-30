@@ -1,7 +1,7 @@
 /// Pictures of the window with made-up data, for checking its layout.
 namespace stoker
 
-/// Arguments: the file to write, then the page (`menu` for the panel in the menu bar, `jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `connect`,
+/// Arguments: the file to write, then the page (`menu` for the panel in the menu bar, `jobs`, `job`, `failed`, `repo`, `building`, `broken`, `settings`, `macos` with `building` or `unused`, `storage`, `connect`,
 /// `choose`, `prepare`, `send`), and any of `light`, `quiet`, `hold`, `paused`, `narrow`, `wide`, `tall`, `short`, `click=x,y`,
 /// `history` with `sheet=n` for more pages of jobs, `only-failed`, `note`, `asleep`, `refused`, `denied`, `offline`, `tab=times`, `long` for many repositories with long names, and `find` or `find=words` for the commands, with `down=times`, `ctrl=keys` or `wheel=points`.
 fn shoot(args: Vec<str>) -> u8 needs { ui.WindowHost, MenuBar } {
@@ -162,6 +162,13 @@ fn sample(args: Vec<str>) -> Model {
     if args.contains("broken") { m.log = ["Reading package lists...", "Building dependency tree...", "E: Unable to locate package chromium-browser", "The script stopped with exit code 100."] }
     if args.contains("building") { m.log = ["Setting up git (1:2.43.0-1ubuntu7.3) ...", "Setting up docker-buildx (0.21.3-0ubuntu1~24.04.1) ...", "Setting up docker-compose-v2 (2.37.1+ds1-0ubuntu2~24.04.1) ...", "Setting up build-essential (12.10ubuntu1) ...", "Processing triggers for man-db (2.12.0-4build2) ...", "Processing triggers for libc-bin (2.39-0ubuntu8.6) ..."] }
     if args.contains("settings") { m.page = .Settings(.General) }
+    if args.contains("macos") {
+        if !args.contains("repo") { m.page = .Settings(.MacOS) }
+        m.st.images.push(core.Image { repo: core.MACOS, build, stage: .Install, stage_at: at - 212, began: at - 1420, version: "macOS 26.6.2 and Xcode 27.3", at: at - 7400, size_mb: 38200 })
+        for r in mut m.cfg.repos { r.macos = r.id == SHOP && !args.contains("unused") }
+        if args.contains("building") { m.log = ["Installing macOS", "91%", "96%", "Making the user that jobs run as", "Sending every connection through Stoker", "Turning off what no machine here needs", "Copying /Applications/Xcode.app"] }
+    }
+    if args.contains("storage") { m.page = .Settings(.Storage) }
     if args.contains("appearance") { m.page = .Settings(.Appearance) }
     if args.contains("statistics") { m.page = .Statistics; m.past = sample_past(); if args.contains("week") { m.days = 7 } }
     m.st.version = "0.2.0"

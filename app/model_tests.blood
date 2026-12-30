@@ -30,6 +30,18 @@ test "limits stay within what a Mac can hold, and one repository's do not change
     assert m.cfg.repos[1] == core.on_github("a/c")
 }
 
+test "the macOS image outlives its last repository until the owner deletes it" {
+    let m = Model { cfg: core.Config { repos: [core.on_github("a/b"), core.on_github("a/c")] }, st: core.State { images: [core.Image { repo: core.MACOS, build: .Ready }] } }
+    click(mut m, .MacOS("a/b"))
+    assert m.cfg.repos[0].macos && !m.cfg.repos[1].macos
+    click(mut m, .MacOS("a/b"))
+    assert !m.cfg.repos[0].macos && m.st.image(core.MACOS).build == .Ready
+    click(mut m, .ForgetMacOS)
+    assert m.st.image(core.MACOS).build == .Ready
+    click(mut m, .ForgetMacOS)
+    assert m.st.image(core.MACOS).build == .Missing
+}
+
 test "choosing a repository leads on to its setup" {
     let m = Model { st: core.State { token: true } }
     assert m.home() == .Setup("")

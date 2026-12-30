@@ -88,7 +88,7 @@ fn refresh(mut m: Model) needs { engine.World, engine.Kept, MenuBar } {
     // The menu bar can change them too.
     try { m.cfg = store.config()? } catch { _ => () }
     try { read_jobs(mut m)? } catch { e => m.note = "The finished jobs could not be read. ${engine.database_trouble(e)}" }
-    let repo = match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
+    let repo = m.imaged()
     m.script = if repo.is_empty() { "" } else { engine.setup_script(repo) }
     m.log = if m.page is .Job(id) { core.log_part(engine.log_end("job-$id", 400), 30) } else if repo.is_empty() { [] } else { said(engine.log_end("image-${core.slug(repo)}", 60)) }
 }

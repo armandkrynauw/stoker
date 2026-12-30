@@ -8,10 +8,12 @@ pub fn copy(text: str) needs { std.sys.Process } { let _ = run_secret("/usr/bin/
 
 const SCRIPT_START: str = "# Runs once as root on Ubuntu 24.04 when this repository's runner image is prepared.\n# Install what its jobs need beyond Docker, Git and build tools. Saving this file prepares a new image.\n\n"
 
+const MACOS_SCRIPT_START: str = "# Runs once when the macOS image is prepared, as the user that jobs run as. That user can use sudo without a password.\n# Install what jobs need beyond Xcode and Homebrew, such as: brew install create-dmg\n# Saving this file prepares the image again, which takes a few minutes.\n\n"
+
 /// Opens a repository's setup script in the owner's text editor.
 pub fn edit_script(repo: str) needs { World } {
     let path = setup_path(repo)
-    if !(std.sys.Fs.exists(path) ?? false) { std.sys.write_text(path, SCRIPT_START) ?? () }
+    if !(std.sys.Fs.exists(path) ?? false) { std.sys.write_text(path, if repo == core.MACOS { MACOS_SCRIPT_START } else { SCRIPT_START }) ?? () }
     let _ = run("/usr/bin/open", ["-t", path]) ?? ""
 }
 

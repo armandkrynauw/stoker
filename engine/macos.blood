@@ -68,19 +68,24 @@ bash -c 'echo $$ > "$0"; exec cat <&3' "$typed" | {
 }
 "#
 
-/// Where the image is that every macOS machine is copied from.
-pub fn image_dir() -> str needs { std.sys.Env } { "${engine.home()}/macos" }
+/// Where all of macOS is kept.
+pub fn home() -> str needs { std.sys.Env } { "${engine.home()}/macos" }
 
-/// Whether there is one.
-pub fn has_image() -> bool needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.exists("${image_dir()}/model") ?? false }
+/// Where the image is that every macOS machine is copied from.
+fn image_dir() -> str needs { std.sys.Env } { "${home()}/ready" }
 
 pub fn launch(name: str, slot: u64, repo: core.Repo) needs { engine.World } fails { engine.Trouble } {
     let (cpus, memory_gb) = repo.size(.Mac)
+    copy_machine(name, image_dir())?
+    engine.run_machine(name, slot, cpus, memory_gb, "mac")?
+}
+
+/// Makes the folder of a machine with a copy of a disk, which takes no space until something is written.
+fn copy_machine(name: str, from: str) needs { engine.World } fails { engine.Trouble } {
     engine.delete_machine(name)
     let dir = engine.machine_dir(name)
     let _ = engine.run("/bin/mkdir", ["-p", dir.clone()])?
-    let _ = engine.run("/bin/cp", ["-c", "${image_dir()}/disk", "${image_dir()}/nvram", "${image_dir()}/model", dir])?
-    engine.run_machine(name, slot, cpus, memory_gb, "mac")?
+    let _ = engine.run("/bin/cp", ["-c", "$from/disk", "$from/nvram", "$from/model", dir])?
 }
 
 pub fn light(name: str, t: engine.Ticket) needs { engine.World } fails { engine.Trouble } {

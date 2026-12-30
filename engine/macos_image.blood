@@ -1,0 +1,285 @@
+/// Prepares the image that macOS machines are copied from. It has two layers: a new copy of macOS from Apple, which is kept in
+/// `clean`, and on top of a copy of that the Mac's own Xcode, Homebrew and the owner's script. The first one takes a download
+/// of 20 GB, so only the second is made again when Xcode or the script changes.
+namespace engine.macos
+
+/// The most that a machine can put on its disk. It takes no space on the Mac until then.
+const DISK_GB: u32 = 120
+/// What the Mac must have free to download and install macOS, and for the second layer.
+const ROOM_GB: u64 = 60
+const LAYER_GB: u64 = 25
+
+/// Downloads macOS, and goes on where an earlier try stopped. $1: the folder. $2: Apple's address of the file.
+const FETCH_MACOS: str = r#"
+set -euo pipefail
+mkdir -p "$1"; cd "$1"
+name=$(basename "$2")
+[ -e "$name" ] && exit 0
+find . -type f ! -name "$name*" -delete
+said=$(curl -fsSI --retry 5 "$2" | tr -d '\r')
+size=$(awk -F ': ' 'tolower($1) == "content-length" { print $2 }' <<< "$said"); sum=$(awk -F ': ' 'tolower($1) == "x-amz-meta-digest-sha256" { print $2 }' <<< "$said")
+echo "Downloading $name"
+(for try in 1 2 3 4 5 6 7 8 9 10; do curl -fsSL -C - -o "$name.part" "$2" && exit 0; sleep 15; done; exit 1) & get=$!
+while sleep 5 && kill -0 $get 2> /dev/null; do echo "$(($(stat -f %z "$name.part" 2> /dev/null || echo 0) / 1000000)) of $((size / 1000000)) MB"; done
+wait $get || { echo "Apple's server stopped answering."; exit 1; }
+if [ -n "$sum" ]; then echo "Checking it"; shasum -a 256 -c <<< "$sum  $name.part" || { rm -f "$name.part"; exit 1; }; fi
+mv "$name.part" "$name"
+"#
+
+/// Opens the disk of a machine that is off, for `ON_DISK_FIRST` or `ON_DISK_LAST`. $1: the disk. $2: an empty folder to open it in.
+const OPEN_DISK: str = r#"
+set -euo pipefail
+parts=$(hdiutil attach -nomount -noverify -noautofsck -imagekey diskimage-class=CRawDiskImage "$1" | awk '{ print $1 }')
+whole=$(head -1 <<< "$parts")
+trap 'cd /; diskutil unmount force "$2" > /dev/null 2>&1; hdiutil detach "$whole" > /dev/null; rmdir "$2"' EXIT
+for part in $parts; do [ "$(diskutil info -plist "$part" 2> /dev/null | plutil -extract VolumeName raw - 2> /dev/null)" = Data ] && data=$part; done
+[ -n "${data:-}" ] || { echo "The disk has no volume with data."; exit 1; }
+mkdir -p "$2"; mount -t apfs -o noowners,nobrowse "$data" "$2"; cd "$2"
+"#
+
+/// Has macOS start `stoker guest` when it starts for the first time, and skip its questions. After that, all else can be done
+/// from inside. $3: Stoker's program.
+const ON_DISK_FIRST: str = r#"
+mkdir -p opt/stoker; cp "$3" opt/stoker/stoker; chmod 755 opt/stoker/stoker
+touch private/var/db/.AppleSetupDone
+# launchd only listens to files of root, and nobody is root here. So a small file of root's that nobody needs becomes this one.
+at=Library/LaunchDaemons/stoker.guest.plist
+[ -e $at ] || mv private/etc/ftpusers $at
+cat > $at <<'S'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>stoker.guest</string>
+<key>ProgramArguments</key><array><string>/opt/stoker/stoker</string><string>guest</string></array>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ProcessType</key><string>Interactive</string>
+</dict></plist>
+S
+chmod 644 $at
+"#
+
+/// Lets jobs control the Finder without a question that nobody could answer. Tools that lay out the window of a disk image
+/// do so. macOS lets nobody write this from inside, not even root. It asks what started the job, which is the runner
+/// of GitHub or GitLab.
+const ON_DISK_LAST: str = r#"
+sqlite3 Users/runner/Library/Application\ Support/com.apple.TCC/TCC.db "
+insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags)
+select 'kTCCServiceAppleEvents', client, 1, 2, 3, 1, 0, app, 0
+from (select '/bin/bash' as client union select '/usr/bin/osascript' union select '/Users/runner/gitlab-runner' union select '/Users/runner/runner/bin/Runner.Listener' union select '/Users/runner/runner/bin/Runner.Worker'), (select 'com.apple.finder' as app union select 'com.apple.systemevents');"
+"#
+
+/// Makes a new copy of macOS ready for jobs, and starts it again. $1: the time.
+const SETTLE: str = r#"
+set -euo pipefail
+date -u "$(date -juf %s "$1" +%m%d%H%M%Y.%S)" > /dev/null
+echo "Making the user that jobs run as"
+sysadminctl -addUser runner -fullName Runner -UID 501 -password runner -admin 2> /dev/null
+id runner > /dev/null
+[ -d /Users/runner ] || createhomedir -c -u runner
+touch /Users/runner/.skipbuddy; chown 501:20 /Users/runner/.skipbuddy
+# The password "runner", in the only form that macOS reads at login.
+printf '\x0f\xfc\x3c\x4d\xb7\xce\xdd\xea\xa3\xb9\x1f\x7d' > /etc/kcpassword; chmod 600 /etc/kcpassword
+defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser runner
+dseditgroup -o edit -a runner -t user _developer
+cat > /etc/sudoers.d/stoker <<'S'
+runner ALL=(ALL) NOPASSWD: ALL
+Defaults env_keep += "HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy"
+S
+chmod 440 /etc/sudoers.d/stoker
+echo "Sending every connection through Stoker"
+for i in $(seq 100); do net=$(networksetup -listallnetworkservices | sed -n 2p); [ -n "$net" ] && break; sleep 0.3; done
+networksetup -setmanual "$net" 192.168.200.2 255.255.255.0 192.168.200.1
+networksetup -setwebproxy "$net" 127.0.0.1 3128
+networksetup -setsecurewebproxy "$net" 127.0.0.1 3128
+networksetup -setproxybypassdomains "$net" localhost 127.0.0.1
+{ for k in HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; do echo "export $k=http://127.0.0.1:3128"; done; echo "export NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1"; } > /opt/stoker/proxy
+for f in /etc/profile /etc/zshenv; do echo '. /opt/stoker/proxy' >> $f; done
+printf 'Host * !localhost !127.0.0.1\n  ProxyCommand nc -X connect -x 127.0.0.1:3128 %%h %%p\n' > /etc/ssh/ssh_config.d/50-stoker.conf
+echo "Turning off what no machine here needs"
+pmset -a sleep 0 displaysleep 0 disksleep 0
+softwareupdate --schedule off > /dev/null || true
+for k in AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates ConfigDataInstall CriticalUpdateInstall; do defaults write /Library/Preferences/com.apple.SoftwareUpdate $k -bool false; done
+mdutil -a -i off > /dev/null 2>&1 || true
+systemsetup -settimezone GMT > /dev/null 2>&1 || true
+for k in ComputerName LocalHostName HostName; do scutil --set $k stoker; done
+mkdir -p /usr/local/bin
+chown -R root:wheel /opt/stoker
+"#
+
+/// Waits for the user that macOS logs in.
+const AWAIT_LOGIN: str = "for i in $$(seq 600); do pgrep -x -u 501 Finder > /dev/null && exit 0; sleep 0.2; done; echo 'macOS did not log in.'; exit 1"
+
+/// Waits until macOS has downloaded what it wants to have after its first login, about 1 GB. Otherwise every machine would.
+const CALM: str = r#"
+echo "Waiting for macOS to download its own extras"
+quiet=0
+for i in $(seq 120); do
+  sleep 5
+  if ps axo %cpu,comm | awk '/nsurlsessiond|mobileassetd|STExtraction|StreamingUnzip/ { all += $1 } END { exit all > 3 }'; then quiet=$((quiet + 1)); else quiet=0; fi
+  [ $quiet = 6 ] && break
+done
+true
+"#
+
+/// Runs what comes on standard input as the user that jobs run as, in the session that macOS logged in.
+const AS_RUNNER: str = "cat > /tmp/stoker-step; chmod 644 /tmp/stoker-step; cd /Users/runner; launchctl asuser 501 sudo -u runner -H bash -l /tmp/stoker-step"
+
+/// Unpacks what the Mac sends. $1: into which folder.
+const UNPACK: str = "mkdir -p \"$$1\" && tar -xpf - -C \"$$1\" <&1"
+
+/// Makes the Mac's Xcode, or only its command line tools, ready for use. $1: where they are.
+const USE_XCODE: str = r#"
+set -e
+chown -R root:wheel "$1"
+xcode-select -s "$1"
+case "$1" in *.app) xcodebuild -license accept; xcodebuild -runFirstLaunch; DevToolsSecurity -enable; xcodebuild -version ;; esac
+[ -d /opt/homebrew ] || install -d -o runner -g admin /opt/homebrew
+"#
+
+const HOMEBREW: str = r#"
+set -e
+echo "Installing Homebrew"
+git clone -q --depth 1 https://github.com/Homebrew/brew /opt/homebrew
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' | tee -a ~/.bash_profile > ~/.zprofile
+/opt/homebrew/bin/brew config | grep -E '^(HOMEBREW_VERSION|Xcode|CLT)'
+"#
+
+/// Builds something small. macOS looks through all of Xcode the first time that it builds, which takes over a minute, and
+/// remembers it. This way no job waits for it.
+const WARM: str = r#"
+set -e
+echo "Building something small, so that macOS checks Xcode now"
+cd "$(mktemp -d)"; mkdir -p Sources/warm
+echo '// swift-tools-version:5.9
+import PackageDescription
+let package = Package(name: "warm", platforms: [.macOS(.v13)], targets: [.executableTarget(name: "warm")])' > Package.swift
+echo 'import SwiftUI
+@main struct Warm: App { var body: some Scene { WindowGroup { Text("warm") } } }' > Sources/warm/Warm.swift
+if xcodebuild -version > /dev/null 2>&1; then xcodebuild -quiet -scheme warm -destination 'platform=macOS' -derivedDataPath build build; else swift build; fi
+codesign -f -s - "$(find build .build -type f -perm +100 -name warm 2> /dev/null | head -1)"
+hdiutil create -quiet -srcfolder Sources -volname Warm -format UDZO warm.dmg; hdiutil attach -quiet -nobrowse warm.dmg; hdiutil detach -quiet /Volumes/Warm
+osascript -e 'tell application "Finder" to get name of startup disk' > /dev/null 2>&1 & sleep 3; kill $! 2> /dev/null || true
+rm -rf "$PWD" ~/Library/Developer/Xcode/DerivedData
+"#
+
+const TIDY: str = "rm -rf /opt/stoker/run /opt/stoker/program /tmp/stoker-step /Users/runner/Library/Caches/Homebrew; sync; (sleep 1; shutdown -h now) > /dev/null 2>&1 &"
+
+fn clean_dir() -> str needs { std.sys.Env } { "${home()}/clean" }
+
+/// The Xcode, or the command line tools, that this Mac uses: where they are, and their version.
+fn own_xcode() -> (str, str) needs { std.sys.Process } {
+    let said = (engine.run("/bin/sh", ["-c", "at=$$(xcode-select -p) || exit 1; case \"$$at\" in *.app/*) at=$${at%%.app/*}.app; plutil -extract ProductBuildVersion raw \"$$at/Contents/version.plist\" ;; *) pkgutil --pkg-info com.apple.pkg.CLTools_Executables | sed -n 's/^version: //p' ;; esac; echo \"$$at\""]) ?? "").lines()
+    if said.len() == 2 { (said[1].clone(), said[0].clone()) } else { ("", "") }
+}
+
+/// Tells whether an image was made by these scripts, from this Xcode and the owner's script. The helper asks every few seconds,
+/// so this starts no programs. The link is the one that `xcode-select` makes.
+pub fn recipe() -> u64 needs { engine.World } {
+    let at = "/var/db/xcode_select_link"
+    let xcode = std.sys.Fs.read_text("$at/../version.plist") ?? "${engine.changed_at("$at/usr/bin/clang")}"
+    engine.mark("$SETTLE$USE_XCODE$HOMEBREW$WARM$ON_DISK_LAST$xcode${engine.setup_script(core.MACOS)}")
+}
+
+/// Makes the next build look for a newer macOS.
+pub fn renew() needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.remove("${clean_dir()}/at") ?? () }
+
+/// Deletes the image, with the copy of macOS that it was made from.
+pub fn forget() needs { engine.World } {
+    std.sys.Fs.remove_tree(home()) ?? ()
+    std.sys.Fs.remove(engine.image_path(core.MACOS)) ?? ()
+}
+
+/// Answers what is in the new image.
+pub fn build(mut image: core.Image, draft: str, script: str, log: str) -> str needs { engine.World, engine.Installer } fails { engine.Trouble } {
+    let (xcode, _) = own_xcode()
+    if xcode.is_empty() { fail engine.trouble("Install Xcode or its command line tools on this Mac first. The image gets a copy of them.") }
+    let program = engine.self_path()
+    let mine = std.sys.Fs.read_text("${clean_dir()}/at") ?? ""
+    let has_clean = std.sys.Fs.exists("${clean_dir()}/model") ?? false
+    if mine.is_empty() {
+        let at = newest()?
+        if !has_clean || (std.sys.Fs.read_text("${clean_dir()}/from") ?? "") != at { make_clean(mut image, draft, at, program, log)? }
+        try { std.sys.write_text("${clean_dir()}/at", at)? } catch { std.sys.IoError { .. } => fail engine.trouble("Could not write to ${clean_dir()}.") }
+    }
+    engine.reach(mut image, .Install)
+    need_room(LAYER_GB)?
+    copy_machine(draft, clean_dir())?
+    start_up(draft)?
+    engine.note(log, "Copying $xcode")
+    let (folder, name) = split(xcode)
+    let _ = engine.feed(draft, UNPACK, [folder.clone()], "tar -cf - -C \"$$1\" \"$$2\"", [folder, name], 1800)?
+    let _ = engine.inside(draft, USE_XCODE, [xcode], "", 900, log)?
+    let _ = engine.inside(draft, AS_RUNNER, [], HOMEBREW, 900, log)?
+    engine.reach(mut image, .Script)
+    if !script.trim().is_empty() { let _ = engine.inside(draft, AS_RUNNER, [], "set -ex\n$script", 3600, log)? }
+    engine.reach(mut image, .Finish)
+    let _ = engine.inside(draft, AS_RUNNER, [], WARM, 900, log)?
+    let version = engine.inside(draft, "echo \"macOS $$(sw_vers -productVersion)\"; xcodebuild -version 2> /dev/null | head -1", [], "")?.lines()
+    shut_down(draft)?
+    on_disk(draft, ON_DISK_LAST, program, log)?
+    let _ = engine.run("/bin/sh", ["-c", "set -e; cd \"$$1\"; rm -rf next old; mkdir next; for f in disk nvram model; do mv \"$$0/$$f\" next/; done; [ ! -d ready ] || mv ready old; mv next ready; rm -rf old", engine.machine_dir(draft), home()])?
+    std.text.join(version, " and ")
+}
+
+/// Installs macOS and makes it ready for the second layer.
+fn make_clean(mut image: core.Image, draft: str, at: str, program: str, log: str) needs { engine.World, engine.Installer } fails { engine.Trouble } {
+    need_room(ROOM_GB)?
+    let downloads = "${home()}/download"
+    let _ = engine.run("/bin/bash", ["-c", "exec >> \"$$0\" 2>&1; $FETCH_MACOS", log.clone(), downloads.clone(), at.clone()], 86_400)?
+    engine.reach(mut image, .Install)
+    engine.note(log, "Installing macOS")
+    engine.delete_machine(draft)
+    let dir = engine.machine_dir(draft)
+    let _ = engine.run("/bin/mkdir", ["-p", dir.clone()])?
+    let parts = at.split("/")
+    let _ = engine.run("/bin/sh", ["-c", "exec >> \"$$0\" 2>&1; exec \"$$@\"", log.clone(), program.clone(), "install", dir.clone(), "$downloads/${parts[parts.len() - 1]}"], 3600)?
+    std.sys.Fs.remove_tree(downloads) ?? ()
+    on_disk(draft, ON_DISK_FIRST, program, log)?
+    engine.run_machine(draft, engine.BUILDER, 4, 8, "mac-first")?
+    // The first start takes longer than any later one.
+    engine.await_machine(draft, 600)?
+    let _ = engine.inside(draft, SETTLE, ["${engine.now()}"], "", 300, log)?
+    shut_down(draft)?
+    start_up(draft)?
+    let _ = engine.inside(draft, CALM, [], "", 900, log)?
+    shut_down(draft)?
+    let _ = engine.run("/bin/sh", ["-c", "set -e; rm -rf \"$$1\"; mkdir -p \"$$1\"; cd \"$$0\"; mv disk nvram \"$$1/\"; printf '%s' \"$$2\" > \"$$1/from\"; mv model \"$$1/\"", dir, clean_dir(), at.clone()])?
+}
+
+/// Starts the machine that an image is made in, and waits until macOS has logged in.
+fn start_up(draft: str) needs { engine.World } fails { engine.Trouble } {
+    engine.run_machine(draft, engine.BUILDER, 4, 8, "mac-first")?
+    engine.await_machine(draft, 150)?
+    let _ = engine.inside(draft, AWAIT_LOGIN, [], "", 150)?
+}
+
+fn shut_down(draft: str) needs { engine.World } fails { engine.Trouble } {
+    let _ = engine.inside(draft, TIDY, [], "", 60)?
+    if !engine.wait_until_off(draft, 90) { fail engine.trouble("The macOS machine did not shut down.") }
+}
+
+/// Installs macOS from `from` in `folder`. A process of its own does this, because its output is how far it is.
+pub fn install(folder: str, from: str) -> u8 needs { engine.Installer } { if engine.Installer.install(std.bytes.of_str(folder), std.bytes.of_str(from), DISK_GB) == 0 { 0u8 } else { 1u8 } }
+
+fn newest() -> str needs { engine.Installer } fails { engine.Trouble } {
+    let at = std.Vec.zeroed_u8(2000)
+    let length = engine.Installer.newest(mut at)
+    if length == 0 { fail engine.trouble("Apple did not say what the newest macOS is.") }
+    std.text.from_utf8(at[0..length.to_u64()].to_vec()) ?? ""
+}
+
+/// Changes the disk of a machine that is off.
+fn on_disk(name: str, script: str, program: str, log: str) needs { engine.World } fails { engine.Trouble } {
+    let dir = engine.machine_dir(name)
+    let _ = engine.run("/bin/bash", ["-c", "exec >> \"$$0\" 2>&1; $OPEN_DISK$script", log.clone(), "$dir/disk", "$dir/open", program.clone()], 120)?
+}
+
+fn need_room(gb: u64) needs { engine.World } fails { engine.Trouble } {
+    let free = (std.num.parse_u64((engine.run("/bin/sh", ["-c", "df -k \"$$0\" | awk 'NR==2 {print $$4}'", engine.home()]) ?? "").trim()) ?? 0) * 1024 / 1_000_000_000
+    if free < gb { fail engine.trouble("The macOS image needs $gb GB of free space while it is prepared, and this Mac has $free GB.") }
+}
+
+fn split(path: str) -> (str, str) {
+    let parts = path.split("/")
+    let name = parts[parts.len() - 1].clone()
+    (path[0..path.len() - name.len() - 1].clone(), name)
+}
