@@ -14,7 +14,7 @@ pub enum Page {
 }
 
 @derive(Copy, Eq, std.Json)
-pub enum Group { General, Appearance, GitHub, Storage }
+pub enum Group { General, Appearance, GitHub, MacOS, Storage }
 
 @derive(Copy, Eq)
 pub enum Limit { Max, Ready, Cpus, Memory }
@@ -37,6 +37,10 @@ pub enum Msg {
     Remove(str),
     EditScript(str),
     Rebuild(str),
+    /// Lets jobs of a repository use macOS machines, or not.
+    MacOS(str),
+    /// Deletes the macOS image.
+    ForgetMacOS,
     /// `repo` is empty for the limit that all repositories share.
     Turn { what: Limit, repo: str, up: bool },
     Battery,
@@ -134,6 +138,7 @@ pub struct Model {
 pub const TOKEN_PAGE: str = "https://github.com/settings/personal-access-tokens/new?name=Stoker&description=Registers+runners+on+this+Mac&expires_in=90&actions=read&administration=write"
 pub const TOKENS_PAGE: str = "https://github.com/settings/personal-access-tokens"
 pub const RUNS_ON: str = "runs-on: ${core.LABEL}"
+pub const RUNS_ON_MACOS: str = "runs-on: ${core.MAC_LABEL}"
 
 pub fn Limit.bounds(l: Limit) -> (u64, u64) { match l { .Max => (1, 20), .Ready => (0, 4), .Cpus => (1, 8), .Memory => (2, 16) } }
 
@@ -188,6 +193,9 @@ pub fn Model.jobs(m: Model) -> Vec<core.Job> {
 pub fn Model.wanted(m: Model) -> str {
     match m.page { .Repo(name) => name.clone(), .Setup(name) => name.clone(), _ => "" }
 }
+
+/// What the image and the setup script of the open page go by, or empty.
+pub fn Model.imaged(m: Model) -> str { if m.page == .Settings(.MacOS) { core.MACOS.clone() } else { m.wanted() } }
 
 /// The finished jobs of the open page's repository, or none until they are read.
 pub fn Model.finished(m: Model) -> Option<Vec<core.Job>> {
@@ -309,6 +317,15 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Rebuild(repo) => {
             for i in mut m.st.images { if i.repo == repo { i.build = .Building; i.stage = .Download; i.stage_at = m.now; i.began = m.now } }
             m.todo.push(.Order(core.Order { verb: .Rebuild, name: repo }))
+        }
+        .MacOS(repo) => {
+            for r in mut m.cfg.repos { if r.id == repo { r.macos = !r.macos } }
+            m.todo.push(.Save)
+        }
+        .ForgetMacOS => {
+            if sure != core.MACOS { m.sure = core.MACOS.clone(); return }
+            m.st.images.retain { i => i.repo != core.MACOS }
+            m.todo.push(.Order(core.Order { verb: .ForgetMacOS }))
         }
         .Turn { what, repo, up } => {
             let (low, high) = what.bounds()

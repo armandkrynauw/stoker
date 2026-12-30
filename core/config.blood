@@ -14,6 +14,9 @@ pub struct Connection {
     pub server: str
 }
 
+/// What the image and the setup script of all macOS machines go by, where others have the id of a repository.
+pub const MACOS: str = "macos"
+
 /// The connection that every copy of Stoker starts with.
 pub const GITHUB: u64 = 1
 

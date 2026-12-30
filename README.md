@@ -3,7 +3,7 @@
   <h1></h1>
 </div>
 
-Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Every job gets a fresh Linux machine with Docker, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 15 or later.
+Stoker is a small macOS app that runs GitHub Actions jobs on your own Mac. Every job gets a fresh machine, Linux with Docker or macOS with Xcode, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 15 or later.
 
 ![The Stoker window with two busy runners, one waiting job and the last results](docs/window.png)
 
@@ -36,6 +36,22 @@ runs-on: stoker
 
 Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Git LFS, the GitHub CLI, Node, Python, CMake and C build tools. Setup actions such as `actions/setup-node` and `ruby/setup-ruby` work as they do on GitHub's runners. If your jobs need more, open the repository and choose **Write script**. The script runs once, as root, while the image is prepared.
 
+### macOS
+
+Jobs can run on macOS too, for example to build and sign a Mac app:
+
+1. Open the repository and turn on **Run macOS jobs**.
+2. Wait about half an hour, once. Stoker downloads macOS from Apple, which is 20 GB, and prepares an image that all repositories share. It needs 60 GB of free space for this, and the image takes about 30 GB after that.
+3. Use the other label in the workflow:
+
+```yaml
+runs-on: stoker-macos
+```
+
+These jobs get the same version of Xcode as your Mac, or only its command line tools if you don't have Xcode, and Homebrew. Jobs can sign apps, make disk images and use `sudo`. For more, choose **Write script** in **Settings**, **macOS**.
+
+Apple allows two macOS machines at a time on one Mac. Each gets at least 4 CPUs and 8 GB of memory. Downloads aren't kept for the next job yet.
+
 ## Good to know
 
 - **Menu bar.** The furnace burns while jobs run and shows how many. Yellow means that new jobs wait, red that something is wrong. Click it for CPU, memory and the jobs. You can close the window, and turn the furnace off in Settings.
@@ -47,7 +63,7 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Git LFS, the GitHub CL
 - **Sleep.** The Mac stays awake during jobs, unless you close the lid.
 - **Terminal.** Open a running job and choose **Open terminal** to look around its machine. It closes when the job ends.
 - **Token.** It stays in your Keychain.
-- **Network.** Jobs reach the internet over IPv4, but not your Mac or local network. A job with `sudo` can undo that, so only run code you trust.
+- **Network.** Jobs reach the internet over IPv4, but not your Mac or local network. A Linux job with `sudo` can undo that, so only run code you trust. A macOS job can't, but it reaches the internet through a proxy, which a few programs don't use.
 
 ## Uninstall
 

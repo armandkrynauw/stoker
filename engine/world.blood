@@ -4,6 +4,13 @@ namespace engine
 @derive(Show)
 pub struct Trouble { said: str }
 
+/// Copies of macOS from Apple.
+pub extern service Installer {
+    /// Writes the address of the newest macOS that this Mac can run in a machine, and answers how long it is, or 0.
+    fn newest(mut at: [u8]) -> u32 = "stoker_newest_macos"
+    fn install(folder: [u8], from: [u8], disk_gb: u32) -> i32 = "stoker_install_macos"
+}
+
 pub bundle World = { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc }
 
 fn trouble(said: str) -> Trouble { Trouble { said: said.clone() } }

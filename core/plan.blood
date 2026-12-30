@@ -29,7 +29,8 @@ fn kept_ready(c: Config, repo: str, place: Place) -> u64 {
 }
 
 /// `room` is false while the Mac should not take on more, such as on battery.
-pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now: i64) -> Vec<Move> {
+/// `building` is how many copies of macOS an image build runs.
+pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now: i64, building: u64 = 0) -> Vec<Move> {
     let steps: Vec<Move> = []
     let all: Vec<Tally> = []
     for r in c.repos { let _ = tally(r.id, .Linux, mut all) }
@@ -50,7 +51,7 @@ pub fn plan(c: Config, runners: Vec<Runner>, waiting: Vec<Job>, room: bool, now:
 
     // Every waiting job first claims a runner that is already up.
     let wanted: Vec<(str, Place)> = []
-    let macs = MACS_MOST - std.num.min(MACS_MOST, runners.count { r => r.place == .Mac })
+    let macs = MACS_MOST - std.num.min(MACS_MOST, building + runners.count({ r => r.place == .Mac }))
     let macs_short: u64 = 0
     for j in waiting {
         if !c.allows(j.repo, j.place) { continue }

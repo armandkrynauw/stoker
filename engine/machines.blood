@@ -43,8 +43,8 @@ fn keep(name: str, repo: str, version: i64) needs { World } fails { Trouble } {
     let _ = run("/bin/mv", ["-f", "${machine_dir(name)}/cache", kept_path(repo)])?
 }
 
-/// Runs one machine until it shuts down. Arguments: its name, place, CPUs and memory, `first` for a first start, and
-/// `mac` for macOS.
+/// Runs one machine until it shuts down. Arguments: its name, place, CPUs and memory, `first` for a first start,
+/// `mac` for macOS, and `mac-first` for macOS whose disk is kept.
 fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, Virtualization, Network } {
     if args.len() < 5 { return 2u8 }
     let first = args[4] == "first"
@@ -58,13 +58,13 @@ fn host_machine(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Clock, std.sy
     let cpus = std.num.parse_u64(args[2]) ?? 2
     let memory = std.num.parse_u64(args[3]) ?? 4
     let folder = machine_dir(args[0])
-    if args[4] != "mac" { return ended_well(Virtualization.host(std.bytes.of_str(folder), std.bytes.of_str(boot), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), if first { 1i32 } else { 0i32 }, 0)) }
+    if !args[4].starts_with("mac") { return ended_well(Virtualization.host(std.bytes.of_str(folder), std.bytes.of_str(boot), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), if first { 1i32 } else { 0i32 }, 0)) }
     let door = try { open_door()? } catch { Trouble { said } => { std.sys.Stdio.eprintln(said); return 1u8 } }
     defer close(move door)
     let port = std.sys.Net.local_port(door) ?? 0
     scope {
         let open = fork { keep_door(door, "") }
-        let ended = Virtualization.host(std.bytes.of_str(folder), std.bytes.of_str(""), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), 0, port.to_u32())
+        let ended = Virtualization.host(std.bytes.of_str(folder), std.bytes.of_str(""), std.bytes.of_str(mac), cpus.to_u32(), memory.to_u32(), if args[4] == "mac-first" { 1i32 } else { 0i32 }, port.to_u32())
         std.tasks.Task.cancel(move open)
         ended_well(ended)
     }
@@ -158,8 +158,6 @@ fn wait_until_off(name: str, seconds: u64) -> bool needs { World } {
 /// Runs a script in the machine as root and answers what it printed. `input` is its standard input, so a secret
 /// is in no process list. With a `log`, the output goes to that file as it comes, and the answer is empty.
 fn inside(name: str, script: str, args: Vec<str>, input: str, seconds: u64 = 20, log: str = "") -> str needs { World } fails { Trouble } {
-    let set = "set --"
-    for a in args { set.push(" '${a.replace("'", "")}'") }
     let cmd = std.sys.command("/usr/bin/nc")
     for a in ["-U", "door"] { cmd.args.push(a.clone()) }
     cmd.cwd = machine_dir(name)
@@ -167,7 +165,7 @@ fn inside(name: str, script: str, args: Vec<str>, input: str, seconds: u64 = 20,
     if !log.is_empty() { cmd.stdout = .File { path: log.clone(), append: true } }
     let out = try {
         let child = std.sys.spawn_stdin(cmd)?
-        child.write_all("${base64("$set\n$script")}\n${base64(input)}\n") ?? ()
+        child.write_all("${base64(with_args(script, args))}\n${base64(input)}\n") ?? ()
         child.close()?
     } catch { std.sys.IoError { .. } => fail trouble("The machine does not answer") }
     let said = if log.is_empty() { out.stdout.clone() } else { run("/bin/sh", ["-c", "tail -c 4000 \"$$0\" | $PLAIN", log.clone()]) ?? "" }
@@ -179,12 +177,24 @@ fn inside(name: str, script: str, args: Vec<str>, input: str, seconds: u64 = 20,
     if log.is_empty() { body } else { "" }
 }
 
-/// Copies a file into the machine. It follows the script on the same connection, which is also the script's standard output.
+/// Copies a file into the machine.
 fn send_in(name: str, file: str, to: str) needs { World } fails { Trouble } {
     let size = try { std.sys.Fs.stat(file)?.len } catch { std.sys.IoError { .. } => fail trouble("There is no $file.") }
-    let script = base64("head -c $size <&1 > '$to'")
-    let said = run("/bin/sh", ["-c", "cd \"$$0\" && { printf '%s\\n\\n' \"$$1\"; cat \"$$2\"; } | nc -U door", machine_dir(name), script, file.clone()], 60)?
-    if !said.trim_end().ends_with("exit 0") { fail trouble("The machine did not take ${file}.") }
+    feed(name, "head -c \"$$1\" <&1 > \"$$2\"", ["$size", to.clone()], "cat \"$$1\"", [file.clone()], 60)?
+}
+
+/// Runs a script in the machine that reads what `source` prints on the Mac. That follows the script on the same connection,
+/// which is the script's standard output too, and it has no end, so the script has to know when it has all.
+fn feed(name: str, script: str, args: Vec<str>, source: str, source_args: Vec<str>, seconds: u64) needs { World } fails { Trouble } {
+    let all: Vec<str> = ["-c", "cd \"$$0\" || exit 1; ask=$$1; shift; { printf '%s\\n\\n' \"$$ask\"; $source; } | nc -U door", machine_dir(name), base64(with_args(script, args))]
+    for a in source_args { all.push(a.clone()) }
+    if !run("/bin/sh", all, seconds)?.trim_end().ends_with("exit 0") { fail trouble("The machine did not take what Stoker sent.") }
+}
+
+fn with_args(script: str, args: Vec<str>) -> str {
+    let set = "set --"
+    for a in args { set.push(" '${a.replace("'", "")}'") }
+    "$set\n$script"
 }
 
 /// Drops bytes that are not UTF-8, which any program may print.

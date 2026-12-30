@@ -1,7 +1,7 @@
 /// What holds for every repository. Each group has its own page, picked from the menu beside it.
 namespace stoker
 
-const GROUPS: [(Group, str, str); 4] = [(.General, "slider.horizontal.3", "General"), (.Appearance, "circle.lefthalf.filled", "Appearance"), (.GitHub, "key", "GitHub"), (.Storage, "internaldrive", "Storage")]
+const GROUPS: [(Group, str, str); 5] = [(.General, "slider.horizontal.3", "General"), (.Appearance, "circle.lefthalf.filled", "Appearance"), (.GitHub, "key", "GitHub"), (.MacOS, "macwindow", "macOS"), (.Storage, "internaldrive", "Storage")]
 
 fn settings_page(m: Model, group: Group, p: Pal, mut v: ui.View<Msg>) {
     frame(mut v, "settings", "Settings", .None, p, { mut v => v.space() }) { mut v =>
@@ -14,6 +14,7 @@ fn settings_page(m: Model, group: Group, p: Pal, mut v: ui.View<Msg>) {
                     .General => general(m, p, mut v)
                     .Appearance => appearance(m, p, mut v)
                     .GitHub => github(m, p, mut v)
+                    .MacOS => macos(m, p, mut v)
                     .Storage => storage(m, p, mut v)
                 }
             }
@@ -82,12 +83,38 @@ fn github(m: Model, p: Pal, mut v: ui.View<Msg>) {
     }
 }
 
+/// All repositories share one macOS image, so it is here and not on their pages.
+fn macos(m: Model, p: Pal, mut v: ui.View<Msg>) {
+    let used = m.cfg.repos.any { r => r.macos }
+    let there = m.st.image(core.MACOS).build != .Missing
+    say(mut v, "about", "Jobs that ask for ${core.MAC_LABEL} each get a new macOS machine, copied from this image. Apple allows two at a time on one Mac.", 13.0, REG, p.soft)
+    if used || there { image_card(m, core.MACOS, "Runner image", p, mut v) }
+    section(mut v, "who", "Repositories", p) { mut v =>
+        for i in 0..m.cfg.repos.len() {
+            let r = m.cfg.repos[i].clone()
+            if i > 0 { rule(mut v, "r-${r.id}", p) }
+            toggle(mut v, r.id, core.short(r.name), "", r.macos, p, .MacOS(r.id.clone()))
+        }
+    }
+    if there && !used {
+        v.row("end", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            press_in(mut v, "remove", if m.sure == core.MACOS { "Delete it now?" } else { "Delete image" }, p.red, p, .ForgetMacOS)
+            say(mut v, "what", if m.sure == core.MACOS { "macOS is downloaded again when a repository needs it." } else { "No repository uses it." }, 12.5, REG, p.soft)
+        }
+    }
+}
+
 fn storage(m: Model, p: Pal, mut v: ui.View<Msg>) {
     section(mut v, "disk", "", p) { mut v =>
         for r in m.cfg.repos {
             let i = m.st.image(r.id)
             setting(mut v, r.id, "Image for ${core.short(r.name)}", "", p) { mut v => say(mut v, "s", if i.size_mb == 0 { "Not prepared" } else { core.size(i.size_mb) }, 12.5, REG, p.soft) }
             rule(mut v, "r-${r.id}", p)
+        }
+        let mac = m.st.image(core.MACOS)
+        if mac.build != .Missing {
+            setting(mut v, "macos", "Image for macOS", "", p) { mut v => say(mut v, "s", if mac.size_mb == 0 { "Not prepared" } else { core.size(mac.size_mb) }, 12.5, REG, p.soft) }
+            rule(mut v, "r-macos", p)
         }
         setting(mut v, "downloads", "Downloads", "Ubuntu, and what jobs downloaded before.", p) { mut v => say(mut v, "s", core.size(m.st.downloads_mb), 12.5, REG, p.soft) }
     }

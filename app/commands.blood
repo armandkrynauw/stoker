@@ -25,6 +25,10 @@ pub fn Model.commands(m: Model) -> Vec<Command> {
             all.push(Command { icon: "pencil", name: "Edit setup script", about: core.short(r.name), msg: .EditScript(r.id.clone()) })
             if m.st.image(r.id).build != .Building { all.push(Command { icon: "arrow.clockwise", name: "Prepare image again", about: core.short(r.name), msg: .Rebuild(r.id.clone()) }) }
         }
+        if m.cfg.repos.any({ r => r.macos }) {
+            all.push(Command { icon: "pencil", name: "Edit setup script", about: "macOS", msg: .EditScript(core.MACOS.clone()) })
+            if m.st.image(core.MACOS).build != .Building { all.push(Command { icon: "arrow.clockwise", name: "Prepare image again", about: "macOS", msg: .Rebuild(core.MACOS.clone()) }) }
+        }
         all.push(Command { icon: "doc.on.doc", name: "Copy $RUNS_ON", msg: .CopyLabel })
     }
     all.push(Command { icon: "plus", name: "Add repository", msg: .Go(.Setup("")) })

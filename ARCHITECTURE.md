@@ -1,6 +1,6 @@
 # Architecture
 
-Stoker is one program with seven jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`), one virtual machine (`machine`), the start of one runner (`light`), and what Stoker does inside a macOS machine (`guest`).
+Stoker is one program with eight jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`), one virtual machine (`machine`), the start of one runner (`light`), what Stoker does inside a macOS machine (`guest`), and the installation of macOS (`install`).
 
 ## Packages
 
@@ -72,7 +72,14 @@ The helper asks GitHub for the newest release once an hour. It downloads a later
 
 ## macOS machines
 
-A job with the `stoker-macos` label gets a copy of macOS to itself. Apple allows two of them at a time on one Mac, so `core.plan` never asks for a third. All repositories share one image in `macos/`, because an image with Xcode takes over 30 GB. For the same reason the runner is not in the image: each machine gets the newest one from `tools/` when it starts.
+A job with the `stoker-macos` label gets a copy of macOS to itself. Apple allows two of them at a time on one Mac, so `core.plan` never asks for a third. All repositories share one image, because an image with Xcode takes over 30 GB. For the same reason the runner is not in the image: each machine gets the newest one from `tools/` when it starts.
+
+`macos_image.blood` prepares the image in two layers, both in `macos/`:
+
+1. `clean/` is macOS as Apple ships it, with the user that jobs run as. Stoker writes two files to the new disk before it starts for the first time: one skips macOS's questions, and the other starts `stoker guest`, which does the rest from inside.
+2. `ready/` is a copy of that with the Mac's Xcode, Homebrew and what the owner's script installs. Jobs get copies of this one.
+
+A new Xcode or a changed script only makes the second layer again. **Prepare again** also makes the first one again if Apple has a newer macOS. The image that is there stays in use until the new one is ready.
 
 A macOS machine has no network. Its network card leads nowhere, and `stoker guest`, which macOS starts inside the machine, offers a proxy there. Each connection goes over a virtual socket to `door.blood` on the Mac, which looks up the name itself and connects only to addresses on the internet. So a job reaches neither the Mac nor the local network, and also not when it becomes root. macOS and most programs use the proxy by themselves. A program that ignores it has no connection.
 

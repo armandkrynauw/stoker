@@ -126,6 +126,8 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     if !s.version.is_empty() && now() - s.update.at > LOOK_SECONDS { s.update = look_for_update(s.update) }
     s.images = []
     for r in c.repos { s.images.push(image_of(r.id, mut m)) }
+    // One that nobody uses any more stays until the owner deletes it, because it takes long to make.
+    if c.repos.any({ r => r.macos }) { s.images.push(image_of(core.MACOS, mut m)) } else if read_image(core.MACOS).build != .Missing { s.images.push(read_image(core.MACOS)) }
     drop_disks(c)
     if a.tokens.is_empty() {
         s.waiting = []
@@ -149,7 +151,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     // Nothing holds back work that nobody asks for.
     s.hold = if ready.is_empty() && !c.repos.any({ r => r.ready > 0 }) { "" } else { hold_reason(c) }
     if s.hold == LOW_DISK { for r in c.repos { std.sys.Fs.remove(kept_path(r.id)) ?? () } }
-    for step in core.plan(c, s.runners, ready, s.hold.is_empty(), now()) {
+    for step in core.plan(c, s.runners, ready, s.hold.is_empty(), now(), if s.image(core.MACOS).build == .Building { 1 } else { 0 }) {
         match step {
             .Start { repo, place } => if built(s, repo, place) && !rests(m, repo) { if c.find(repo) is .Some(r) { start(r, place, mut s, mut m) } }
             .Retire { name } => retire(name, mut s, a)
@@ -177,11 +179,12 @@ fn learn(c: core.Config, mut s: core.State, a: Access) needs { World } fails { T
     s.downloads_mb = size_mb("${home()}/cache") + size_mb("${home()}/base") + size_mb("${home()}/kept") + size_mb("${home()}/tools")
 }
 
-fn startable(s: core.State, m: Memory) -> Vec<core.Job> needs { World } { [j.clone() for j in s.waiting if built(s, j.repo, j.place) && !rests(m, j.repo)] }
+fn startable(s: core.State, m: Memory) -> Vec<core.Job> needs { std.sys.Clock } { [j.clone() for j in s.waiting if built(s, j.repo, j.place) && !rests(m, j.repo)] }
 
 /// Whether there is an image to copy a machine from.
-fn built(s: core.State, repo: str, place: core.Place) -> bool needs { World } {
-    match place { .Linux => s.images.any({ i => i.repo == repo && (i.build == .Ready || i.spare) }), .Mac => macos.has_image() }
+fn built(s: core.State, repo: str, place: core.Place) -> bool {
+    let i = s.image(if place == .Mac { core.MACOS } else { repo })
+    i.build == .Ready || i.spare
 }
 
 /// Reads how the image stands, and starts a build when it is missing or out of date.
@@ -202,7 +205,7 @@ fn image_of(repo: str, mut m: Memory) -> core.Image needs { World } {
     let old = !m.version.is_empty() && i.version != m.version
     // A setup script that failed fails again until somebody changes it.
     let again = i.build == .Failed && i.stage != .Script && now() - i.at > BUILD_AGAIN
-    if i.build == .Missing || changed || again || (i.build == .Ready && old) { build_apart(repo); return read_image(repo) }
+    if i.build == .Missing || changed || again || (i.build == .Ready && old && repo != core.MACOS) { build_apart(repo); return read_image(repo) }
     i
 }
 
@@ -228,7 +231,8 @@ fn build_apart(repo: str) needs { World } {
 
 fn obey(o: core.Order, mut s: core.State, mut m: Memory) needs { World } {
     match o.verb {
-        .Rebuild => if !builds(o.name) { std.sys.Fs.remove(kept_path(o.name)) ?? (); build_apart(o.name) }
+        .Rebuild => if !builds(o.name) { if o.name == core.MACOS { macos.renew() } else { std.sys.Fs.remove(kept_path(o.name)) ?? () }; build_apart(o.name) }
+        .ForgetMacOS => if !builds(core.MACOS) { macos.forget() }
         .Refresh => { m.reached_at = 0; m.resting = [] }
         .LookForUpdate => s.update.at = 0
         .InstallUpdate => s.update = install_update(s.update)

@@ -11,6 +11,7 @@ fn repo_page(m: Model, id: str, p: Pal, mut v: ui.View<Msg>) {
             rule(mut v, "b", p)
             setting(mut v, "ready", "Kept ready", "Jobs then start a few seconds sooner. Each one takes about 0.4 GB of memory while it waits.", p) { mut v => stepper(m, .Ready, id, "", "Kept ready", p, mut v) }
         }
+        macos_card(m, id, p, mut v)
         if m.listed() is .Some(jobs) {
             if jobs.is_empty() { send_card(m, id, "Send it a job", p, mut v) }
             else {
@@ -27,6 +28,26 @@ fn repo_page(m: Model, id: str, p: Pal, mut v: ui.View<Msg>) {
     }
 }
 
+/// Lets its jobs use macOS, and says how the image for that stands.
+fn macos_card(m: Model, id: str, p: Pal, mut v: ui.View<Msg>) {
+    let on = if m.cfg.find(id) is .Some(r) { r.macos } else { false }
+    let i = m.st.image(core.MACOS)
+    let (state, about) = match i.build {
+        .Ready => ("Ready", "Has ${i.version}.")
+        .Building => ("Preparing the image", if i.spare { "Jobs use the one before it meanwhile." } else { "Jobs wait for it. The first time takes about half an hour." })
+        .Failed => ("The image could not be prepared", "")
+        .Missing => ("The image is not prepared yet", "This starts by itself.")
+    }
+    section(mut v, "macos", "macOS", p) { mut v =>
+        toggle(mut v, "on", "Run macOS jobs", if on || i.build == .Ready { "For jobs with $RUNS_ON_MACOS. Each machine gets at least 4 CPUs and 8 GB of memory." } else { "For jobs with $RUNS_ON_MACOS. Stoker first downloads macOS from Apple, 20 GB, and copies this Mac's Xcode into the image." }, on, p, .MacOS(id.clone()))
+        if on {
+            rule(mut v, "r", p)
+            setting(mut v, "state", state, about, p) { mut v => press(mut v, "see", "Open image", p, .Go(.Settings(.MacOS))) }
+        }
+    }
+}
+
+const MACOS_STAGES: [(core.Stage, str); 4] = [(.Download, "Download macOS from Apple"), (.Install, "Install macOS and Xcode"), (.Script, "Run the setup script"), (.Finish, "Make it ready to copy")]
 const STAGES: [(core.Stage, str); 4] = [(.Download, "Download Ubuntu and the runner"), (.Install, "Install Docker and build tools"), (.Script, "Run the setup script"), (.Finish, "Make it ready to copy")]
 
 const LOG_LINES: u64 = 10
@@ -34,9 +55,10 @@ const LOG_LINES: u64 = 10
 /// How the image stands, and the script that adds to it.
 fn image_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
     let i = m.st.image(repo)
+    let mac = repo == core.MACOS
     section(mut v, "image", title, p) { mut v =>
         match i.build {
-            .Ready => setting(mut v, "state", "Ready", "Prepared ${core.ago(m.now - i.at)} with runner ${i.version}. Takes ${core.size(i.size_mb)}.", p) { mut v => press(mut v, "again", "Prepare again", p, .Rebuild(repo.clone())) }
+            .Ready => setting(mut v, "state", "Ready", "Prepared ${core.ago(m.now - i.at)} with ${if mac { "" } else { "runner " }}${i.version}. Takes ${core.size(i.size_mb)}.", p) { mut v => press(mut v, "again", "Prepare again", p, .Rebuild(repo.clone())) }
             .Missing => setting(mut v, "state", "Not prepared yet", "This starts by itself.", p) { mut v => v.spacer("none", .Fixed(0.0), .Fixed(0.0)) }
             .Failed => {
                 v.row("state", ui.Box { h: .Hug, min_h: 54.0, gap: 16.0, align: .Center, pad: ui.Insets.xy(16.0, 9.0) }) { mut v =>
@@ -53,7 +75,7 @@ fn image_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
             }
         }
         rule(mut v, "s", p)
-        let about = if m.script.is_empty() { "Installs what jobs need beyond Docker, Git and build tools." } else { "Runs as root while the image is prepared. Saving it prepares the image again." }
+        let about = if m.script.is_empty() { if mac { "Installs what jobs need beyond Xcode and Homebrew." } else { "Installs what jobs need beyond Docker, Git and build tools." } } else { "Runs ${if mac { "" } else { "as root " }}while the image is prepared. Saving it prepares the image again." }
         setting(mut v, "script", "Setup script", about, p) { mut v => press(mut v, "edit", if m.script.is_empty() { "Write script" } else { "Edit script" }, p, .EditScript(repo.clone())) }
     }
 }
@@ -61,7 +83,7 @@ fn image_card(m: Model, repo: str, title: str, p: Pal, mut v: ui.View<Msg>) {
 fn stages(m: Model, i: core.Image, p: Pal, mut v: ui.View<Msg>) {
     v.col("stages", ui.Box { h: .Hug, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
         let before = true
-        for (stage, words) in STAGES {
+        for (stage, words) in if i.repo == core.MACOS { MACOS_STAGES } else { STAGES } {
             let here = stage == i.stage
             if here { before = false }
             let outcome: core.Outcome = if here { .Running } else if before { .Passed } else { .Waiting }
