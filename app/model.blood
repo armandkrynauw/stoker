@@ -58,6 +58,8 @@ pub enum Msg {
     CopyLabel(core.Service),
     /// These have the id of a connection. 0 is for a GitLab server that is not connected yet.
     NewToken(u64),
+    /// Copies the link that `NewToken` opens, for another browser.
+    CopyTokenLink(u64),
     PasteToken(u64),
     ForgetToken(u64),
     /// The address of a GitLab server, as it is typed.
@@ -133,7 +135,8 @@ pub struct Model {
     past_from: Option<i64> = .None
     sums: Option<Sums> = .None
     ahead: i64 = 0
-    copied: bool = false
+    /// What was copied last, until the next click: "label", or the link for a connection's token.
+    copied: str = ""
     /// The end of the log that the open page shows.
     log: Vec<str> = []
     /// The open repository's setup script.
@@ -166,6 +169,13 @@ pub fn Model.service(m: Model, id: str) -> core.Service { m.cfg.service(m.cfg.fi
 pub fn Model.server_of(m: Model, connection: u64) -> Option<str> {
     for n in m.cfg.connections { if n.id == connection { return .Some(n.server.clone()) } }
     core.clean_server(m.server)
+}
+
+/// Where a token for the connection is made, or none when the address that was typed is wrong.
+fn Model.token_page(m: Model, connection: u64) -> Option<str> {
+    if connection == core.GITHUB { return .Some(TOKEN_PAGE.clone()) }
+    let .Some(server) = m.server_of(connection) else { return .None }
+    .Some("$server$GITLAB_TOKEN")
 }
 
 const BAD_SERVER: str = "This is not the address of a server. It looks like https://gitlab.example.com."
@@ -350,7 +360,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         _ => ()
     }
     m.note = ""
-    m.copied = false
+    m.copied = ""
     let sure = std.mem.take(mut m.sure)
     let ask = std.mem.replace(mut m.ask, .None)
     match move msg {
@@ -427,11 +437,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Days(days) => { m.days = days; m.sums = .Some(sums(m)) }
         .Awake => { m.cfg.awake = !m.cfg.awake; m.todo.push(.Save) }
         .MenuBar => { m.cfg.menu = !m.cfg.menu; m.todo.push(.Save) }
-        .CopyLabel(service) => { m.copied = true; m.todo.push(.Copy(asks(service))) }
-        .NewToken(connection) => {
-            if connection == core.GITHUB { m.todo.push(.Visit(TOKEN_PAGE)); return }
-            if m.server_of(connection) is .Some(server) { m.todo.push(.Visit("$server$GITLAB_TOKEN")) } else { m.note = BAD_SERVER }
-        }
+        .CopyLabel(service) => { m.copied = "label"; m.todo.push(.Copy(asks(service))) }
+        .NewToken(connection) => if m.token_page(connection) is .Some(url) { m.todo.push(.Visit(url)) } else { m.note = BAD_SERVER }
+        .CopyTokenLink(connection) => if m.token_page(connection) is .Some(url) { m.copied = "token-$connection"; m.todo.push(.Copy(url)) } else { m.note = BAD_SERVER }
         .PasteToken(connection) => if m.server_of(connection) is .None { m.note = BAD_SERVER } else { m.todo.push(.PasteToken(connection)) }
         .Server(typed) => m.server = move typed
         .LookForUpdate => { m.st.update = core.Update {}; m.todo.push(.Order(core.Order { verb: .LookForUpdate })) }

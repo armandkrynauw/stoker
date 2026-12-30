@@ -14,6 +14,7 @@ fn setup_page(m: Model, repo: str, p: Pal, mut v: ui.View<Msg>) {
                 say(mut v, "why", "Create a token, copy it, and paste it here. Stoker keeps it in your Keychain.", 13.0, REG, p.soft)
                 v.row("do", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
                     primary(mut v, "new", "Create token on GitHub", p, .NewToken(core.GITHUB))
+                    copy_link(m, core.GITHUB, p, mut v)
                     press(mut v, "paste", "Paste token", p, .PasteToken(core.GITHUB))
                     press(mut v, "gitlab", "Use GitLab", p, .Go(.Settings(.GitLab)))
                 }
