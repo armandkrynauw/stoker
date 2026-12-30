@@ -45,7 +45,7 @@ pub struct Job {
 
 /// The kinds of place that a job runs in.
 @derive(std.Json, Eq, Copy, Show)
-pub enum Place { Linux, Mac }
+pub enum Place { Linux, Mac, MacSandbox }
 
 @derive(std.Json, Eq, Copy)
 pub enum Phase { Starting, Ready, Busy, Cancelling, Stopping }

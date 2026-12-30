@@ -129,7 +129,7 @@ fn look(mut s: core.State, mut m: Memory) needs { World, Kept, std.tasks.Tasks, 
     s.images = []
     for r in c.repos { if c.allows(r.id, .Linux) { s.images.push(image_of(r.id, mut m)) } }
     // One that nobody uses any more stays until the owner deletes it, because it takes long to make.
-    if c.repos.any({ r => r.macos }) { s.images.push(image_of(core.MACOS, mut m)) } else if read_image(core.MACOS).build != .Missing { s.images.push(read_image(core.MACOS)) }
+    if c.repos.any({ r => r.macos == .Some(.Mac) }) { s.images.push(image_of(core.MACOS, mut m)) } else if read_image(core.MACOS).build != .Missing { s.images.push(read_image(core.MACOS)) }
     drop_disks(c)
     if a.tokens.is_empty() {
         s.waiting = []
@@ -199,6 +199,8 @@ fn startable(s: core.State, m: Memory) -> Vec<core.Job> needs { std.sys.Clock } 
 
 /// Whether there is an image to copy a machine from.
 fn built(s: core.State, repo: str, place: core.Place) -> bool {
+    // The sandbox uses what is on this Mac.
+    if place == .MacSandbox { return true }
     let i = s.image(if place == .Mac { core.MACOS } else { repo })
     i.build == .Ready || i.spare
 }
@@ -254,6 +256,8 @@ fn obey(o: core.Order, mut s: core.State, mut m: Memory) needs { World } {
         .InstallUpdate => s.update = install_update(s.update)
         .Stop => for r in mut s.runners {
             if r.name == o.name {
+                // The runner waits for a program that keeps the job's output open, however long. Asked twice, Stoker ends all of it.
+                if r.phase == .Cancelling { r.phase = .Stopping; continue }
                 r.phase = .Cancelling
                 // The runner cancels its job and tells GitHub before it goes, so this must not wait for it.
                 cancel(r.place, r.name)
@@ -293,7 +297,7 @@ fn watch(c: core.Config, mut s: core.State, mut m: Memory, a: Access) needs { Wo
         for o in open {
             let j = o.job
             if j.outcome == .Waiting {
-                if c.allows(j.repo, j.place) { waiting.push(j.clone()) } else { s.problem = "${r.name} has a job for macOS. Turn on macOS on its page to let it run." }
+                if c.allows(j.repo, j.place) { waiting.push(j.clone()) } else { s.problem = "${r.name} has a job for macOS. Choose on its page where macOS jobs run." }
                 continue
             }
             if j.outcome != .Running { continue }

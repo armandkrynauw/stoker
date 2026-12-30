@@ -31,22 +31,34 @@ fn repo_page(m: Model, id: str, p: Pal, mut v: ui.View<Msg>) {
     }
 }
 
-/// Lets its jobs use macOS, and says how the image for that stands.
-fn macos_card(m: Model, id: str, title: str, p: Pal, mut v: ui.View<Msg>) {
-    let on = if m.cfg.find(id) is .Some(r) { r.macos } else { false }
-    let i = m.st.image(core.MACOS)
-    let label = if m.service(id) == .GitHub { "runs-on: ${core.MAC_LABEL}" } else { asks(.GitLab) }
-    let (state, about) = match i.build {
-        .Ready => ("Ready", "Has ${i.version}.")
-        .Building => ("Preparing the image", if i.spare { "Jobs use the one before it meanwhile." } else { "Jobs wait for it. The first time takes about half an hour." })
-        .Failed => ("The image could not be prepared", "")
-        .Missing => ("The image is not prepared yet", "This starts by itself.")
+const MACS: [(Option<core.Place>, str); 3] = [(.None, "Off"), (.Some(.MacSandbox), "Sandbox"), (.Some(.Mac), "Virtual machine")]
+
+/// Picks where a repository's jobs for macOS run.
+fn macos_choice(m: Model, r: core.Repo, p: Pal, mut v: ui.View<Msg>) {
+    choices_row(mut v, "where", p) { mut v =>
+        for (place, name) in MACS { choice(mut v, name, name, r.macos == place, p, .MacOS { repo: r.id.clone(), place }) }
     }
+}
+
+/// Where its jobs for macOS run, and what that means.
+fn macos_card(m: Model, id: str, title: str, p: Pal, mut v: ui.View<Msg>) {
+    let r = m.cfg.find(id) ?? core.on_github(id)
+    let i = m.st.image(core.MACOS)
     section(mut v, "macos", title, p) { mut v =>
-        toggle(mut v, "on", "Run macOS jobs", if on || i.build == .Ready { "For jobs with $label. Each machine gets at least 4 CPUs and 8 GB of memory." } else { "For jobs with $label. Stoker first downloads macOS from Apple, 20 GB, and copies this Mac's Xcode into the image." }, on, p, .MacOS(id.clone()))
-        if on {
-            rule(mut v, "r", p)
-            setting(mut v, "state", state, about, p) { mut v => press(mut v, "see", "Open image", p, .Go(.Settings(.MacOS))) }
+        setting(mut v, "on", "Run macOS jobs", "For jobs with ${if m.service(id) == .GitHub { "runs-on: ${core.MAC_LABEL}" } else { asks(.GitLab) }}.", p) { mut v => macos_choice(m, r, p, mut v) }
+        rule(mut v, "r", p)
+        match r.macos {
+            .None => setting(mut v, "state", "Two ways to run them", "The sandbox needs no download and uses this Mac's own Xcode. A virtual machine is closed off better, but takes a download of 20 GB and about 30 GB of space.", p) { mut v => v.spacer("none", .Fixed(0.0), .Fixed(0.0)) }
+            .Some(.Mac) => {
+                let (state, about) = match i.build {
+                    .Ready => ("Ready", "Has ${i.version}. Each machine gets at least 4 CPUs and 8 GB of memory.")
+                    .Building => ("Preparing the image", if i.spare { "Jobs use the one before it meanwhile." } else { "Jobs wait for it. The first time takes about half an hour." })
+                    .Failed => ("The image could not be prepared", "")
+                    .Missing => ("The image is not prepared yet", "This starts by itself.")
+                }
+                setting(mut v, "state", state, about, p) { mut v => press(mut v, "see", "Open image", p, .Go(.Settings(.MacOS))) }
+            }
+            .Some(_) => setting(mut v, "state", "Ready", "Jobs run on this Mac itself and can't reach your files, your keychains or your local network. That is weaker than a virtual machine, so only run code you trust.", p) { mut v => v.spacer("none", .Fixed(0.0), .Fixed(0.0)) }
         }
     }
 }

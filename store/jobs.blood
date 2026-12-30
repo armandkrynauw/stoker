@@ -17,7 +17,7 @@ fn word(o: core.Outcome) -> str { match o { .Waiting => "waiting", .Running => "
 fn outcome(s: str) -> core.Outcome { match s { "waiting" => .Waiting, "running" => .Running, "passed" => .Passed, "failed" => .Failed, _ => .Cancelled } }
 
 fn job_of(r: JobRow) -> core.Job {
-    core.Job { place: if r.place == "mac" { .Mac } else { .Linux }, id: r.id, repo: r.repository.clone(), repo_name: r.repository_name.clone(), run: r.run.clone(), name: r.name.clone(), workflow: r.workflow.clone(), branch: r.branch.clone(), url: r.url.clone(), outcome: outcome(r.outcome), since: r.started_at, waited: r.waited, took: r.took, memory_gb: r.memory_gb, cpus: r.cpus }
+    core.Job { place: match r.place { "mac" => .Mac, "mac-sandbox" => .MacSandbox, _ => .Linux }, id: r.id, repo: r.repository.clone(), repo_name: r.repository_name.clone(), run: r.run.clone(), name: r.name.clone(), workflow: r.workflow.clone(), branch: r.branch.clone(), url: r.url.clone(), outcome: outcome(r.outcome), since: r.started_at, waited: r.waited, took: r.took, memory_gb: r.memory_gb, cpus: r.cpus }
 }
 
 /// Keeps a finished job with all it did. Keeping it twice changes nothing.
@@ -25,7 +25,7 @@ pub fn keep_job(j: core.Job) needs { sql.Db } fails { sql.Error } {
     let most = core.past_of(j).memory_mb
     sql.tx_write(|mut tx: sql.Tx| {
         let _ = tx.exec(sql"delete from jobs where id = ${j.id}")?
-        let _ = tx.exec(sql"insert into jobs (id, repository, repository_name, run, name, workflow, branch, url, outcome, started_at, waited, took, memory_gb, most_memory_mb, cpus, place) values (${j.id}, ${j.repo}, ${j.repo_name}, ${j.run}, ${j.name}, ${j.workflow}, ${j.branch}, ${j.url}, ${word(j.outcome)}, ${j.since}, ${j.waited}, ${j.took}, ${j.memory_gb}, $most, ${j.cpus}, ${match j.place { .Linux => "linux", .Mac => "mac" }})")?
+        let _ = tx.exec(sql"insert into jobs (id, repository, repository_name, run, name, workflow, branch, url, outcome, started_at, waited, took, memory_gb, most_memory_mb, cpus, place) values (${j.id}, ${j.repo}, ${j.repo_name}, ${j.run}, ${j.name}, ${j.workflow}, ${j.branch}, ${j.url}, ${word(j.outcome)}, ${j.since}, ${j.waited}, ${j.took}, ${j.memory_gb}, $most, ${j.cpus}, ${match j.place { .Linux => "linux", .Mac => "mac", .MacSandbox => "mac-sandbox" }})")?
         for i in 0..j.steps.len() {
             let s = j.steps[i].clone()
             let _ = tx.exec(sql"insert into steps (job, place, name, outcome, started_at, took) values (${j.id}, $i, ${s.name}, ${word(s.outcome)}, ${s.since}, ${s.took})")?

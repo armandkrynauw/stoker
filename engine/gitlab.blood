@@ -10,7 +10,7 @@ const RUNNERS: str = "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner
 const START: str = r#"
 export CI_SERVER_TOKEN="$SECRET"; unset SECRET
 install -m 755 "$PROGRAM" gitlab-runner; unset PROGRAM
-exec ~/gitlab-runner run-single --max-builds 1 --executor shell --shell bash --builds-dir /opt/stoker/run/work --cache-dir ~/cache
+exec ~/gitlab-runner run-single --max-builds 1 --executor shell --shell bash --builds-dir "$PLACE/work" --cache-dir ~/cache
 "#
 
 fn call(from: engine.Source, method: str, path: str, body: str = "") -> str needs { engine.World } fails { engine.Trouble } {
@@ -81,7 +81,7 @@ pub fn jobs_open(from: engine.Source) -> Vec<engine.Open> needs { engine.World }
     for n in 1..11 {
         let page = understand<Vec<GlJob>>(call(from, "GET", "/projects/${from.repo.number}/jobs?scope[]=pending&scope[]=running&per_page=100&page=$n")?)?
         for j in page {
-            let .Some(place) = core.place_for(j.tag_list) else { continue }
+            let .Some(place) = from.repo.place_for(j.tag_list) else { continue }
             found.push(engine.Open { job: job_of(from.repo, j, place), runner: runner_of(j), merged: runs_merged(source_of(j)) })
         }
         if page.len() < 100 { break }
@@ -92,7 +92,7 @@ pub fn jobs_open(from: engine.Source) -> Vec<engine.Open> needs { engine.World }
 /// The job that a runner had, among the newest ones. A short one is not among the open jobs any more.
 pub fn job_had_by(from: engine.Source, runner: str) -> Option<core.Job> needs { engine.World } fails { engine.Trouble } {
     for j in understand<Vec<GlJob>>(call(from, "GET", "/projects/${from.repo.number}/jobs?per_page=100")?)? {
-        if runner_of(j) == runner { return .Some(job_of(from.repo, j, core.place_for(j.tag_list) ?? .Linux)) }
+        if runner_of(j) == runner { return .Some(job_of(from.repo, j, from.repo.place_for(j.tag_list) ?? .Linux)) }
     }
     .None
 }
@@ -103,7 +103,7 @@ fn one_job(from: engine.Source, id: u64) -> GlJob needs { engine.World } fails {
 
 pub fn job_now(from: engine.Source, id: u64) -> core.Job needs { engine.World } fails { engine.Trouble } {
     let j = one_job(from, id)?
-    job_of(from.repo, j, core.place_for(j.tag_list) ?? .Linux)
+    job_of(from.repo, j, from.repo.place_for(j.tag_list) ?? .Linux)
 }
 
 /// Whether the job passed and ran merged code, by GitLab's word and not the machine's.

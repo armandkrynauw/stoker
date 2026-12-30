@@ -6,7 +6,7 @@ namespace core
 pub enum Service { GitHub, GitLab }
 
 /// Where jobs of a service can run.
-pub fn Service.places(s: Service) -> Vec<Place> { match s { .GitHub => [.Linux, .Mac], .GitLab => [.Mac] } }
+pub fn Service.places(s: Service) -> Vec<Place> { match s { .GitHub => [.Linux, .Mac, .MacSandbox], .GitLab => [.Mac, .MacSandbox] } }
 
 /// Whether the service deletes a runner by itself once it had its job.
 pub fn Service.forgets_runners(s: Service) -> bool { s == .GitHub }
@@ -39,18 +39,28 @@ pub struct Repo {
     pub ready: u64 = 0
     pub cpus: u64 = 2
     pub memory_gb: u64 = 2
-    /// Whether its jobs may use macOS machines, which take far more of the Mac than Linux ones.
-    pub macos: bool = false
+    /// Where its jobs for macOS run, or None when they may not. A machine takes far more of the Mac than the sandbox does.
+    pub macos: Option<Place> = .None
 }
 
 /// The least that macOS and Xcode need.
 const MAC_CPUS: u64 = 4
 const MAC_MEMORY_GB: u64 = 8
 
-/// The processors and gigabytes of memory of a machine for its jobs.
+/// The processors and gigabytes of memory of a machine for its jobs. In the sandbox a job can use more, so there it is what Stoker expects.
 pub fn Repo.size(r: Repo, place: Place) -> (u64, u64) {
-    match place { .Linux => (r.cpus, r.memory_gb), .Mac => (std.num.max(r.cpus, MAC_CPUS), std.num.max(r.memory_gb, MAC_MEMORY_GB)) }
+    match place { .Linux | .MacSandbox => (r.cpus, r.memory_gb), .Mac => (std.num.max(r.cpus, MAC_CPUS), std.num.max(r.memory_gb, MAC_MEMORY_GB)) }
 }
+
+/// Where a job that asks for `wanted` runs, or None when it is not for these runners. A workflow only says that it needs macOS,
+/// and the owner decides where that is.
+pub fn Repo.place_for(r: Repo, wanted: Vec<str>) -> Option<Place> {
+    let place = place_for(wanted)
+    if place == .Some(.Mac) { .Some(r.macos ?? .Mac) } else { place }
+}
+
+/// Whether a terminal can be opened in it.
+pub fn Place.opens(p: Place) -> bool { p != .MacSandbox }
 
 @derive(std.Json, Eq, Copy)
 pub enum Look { System, Light, Dark }
@@ -82,7 +92,7 @@ pub fn Config.service(c: Config, repo: Repo) -> Service {
 /// Whether jobs of the repository with this id may run in this kind of place.
 pub fn Config.allows(c: Config, id: str, place: Place) -> bool {
     let .Some(r) = c.find(id) else { return false }
-    c.service(r).places().contains(place) && (place == .Linux || r.macos)
+    c.service(r).places().contains(place) && (place == .Linux || r.macos == .Some(place))
 }
 
 pub fn Config.has(c: Config, id: str) -> bool { c.repos.any { r => r.id == id } }

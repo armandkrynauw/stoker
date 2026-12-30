@@ -16,11 +16,11 @@ test "what is kept comes back the same, however often it is kept" {
         migrate()?
         assert version()? == NEWEST
         assert config()? == core.Config {}
-        let c = core.Config { repos: [core.Repo { ready: 0, cpus: 6, memory_gb: 8, ..core.on_github("b/b") }, core.on_github("a/a")], max: 7, on_battery: true, awake: false, paused: true, look: .Light, menu: false }
+        let c = core.Config { repos: [core.Repo { ready: 0, cpus: 6, memory_gb: 8, macos: .Some(.MacSandbox), ..core.on_github("b/b") }, core.Repo { macos: .Some(.Mac), ..core.on_github("a/a") }], max: 7, on_battery: true, awake: false, paused: true, look: .Light, menu: false }
         keep_config(c)?
         keep_config(c)?
         assert config()? == c
-        let j = sample(7, 1000)
+        let j = core.Job { place: .MacSandbox, ..sample(7, 1000) }
         keep_job(j)?
         keep_job(j)?
         assert job(7)? == .Some(j.clone())

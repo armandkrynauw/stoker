@@ -11,7 +11,17 @@ pub extern service Installer {
     fn install(folder: [u8], from: [u8], disk_gb: u32) -> i32 = "stoker_install_macos"
 }
 
-pub bundle World = { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc }
+/// The processes of one job in the sandbox, which are found by the name that its rules carry.
+pub extern service Marks {
+    /// How many there are. `sums` gets the microseconds of CPU they have used since the first call, and the kilobytes of memory they have now.
+    fn marked(mark: [u8], mut sums: [u64]) -> i32 = "stoker_marked"
+    /// Ends them all, and answers how many are left.
+    fn end_marked(mark: [u8]) -> i32 = "stoker_end"
+    /// Unlocks a folder and all in it, and never what a link in it points at. It moves the working directory of the process.
+    fn unlock(folder: [u8]) = "stoker_unlock"
+}
+
+pub bundle World = { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, Marks }
 
 fn trouble(said: str) -> Trouble { Trouble { said: said.clone() } }
 
@@ -155,7 +165,7 @@ const LOW_DISK: str = "Low on disk space"
 
 fn largest(c: core.Config) -> u64 {
     let most: u64 = 0
-    for r in c.repos { most = std.num.max(most, r.size(if r.macos { .Mac } else { .Linux }).1) }
+    for r in c.repos { most = std.num.max(most, r.size(r.macos ?? .Linux).1) }
     most
 }
 

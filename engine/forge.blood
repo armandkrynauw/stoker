@@ -8,9 +8,10 @@ pub struct Source { repo: core.Repo, service: core.Service, server: str, token: 
 /// A job that a runner can take, the name of the runner that has it, and whether it may run merged code.
 pub struct Open { job: core.Job, runner: str, merged: bool }
 
-/// What a new runner signs in with: the id that its service gave it, and a secret for one job. A macOS machine has no runner in
+/// What a new runner signs in with: the id that its service gave it, and a secret for one job. A place with macOS has no runner in
 /// its image, because that is too big to make again for each new one. It also gets the runner's `program`, which is a file in
-/// `tools`, the `script` that starts $PROGRAM with $SECRET, and what the runner says when it has a job (`taken`).
+/// `tools`, the `script` that starts $PROGRAM with $SECRET, and what the runner says when it has a job (`taken`). The script
+/// starts in the job's home, and leaves in the folder $PLACE its `work`, and the logs of its steps in `said` if it has them.
 pub struct Ticket { id: u64, secret: str, program: str = "", script: str = "", taken: str = "" }
 
 /// The connections and their tokens, as they are during one look.

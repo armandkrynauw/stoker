@@ -282,7 +282,7 @@ fn mac(id: u64, repo: str) -> Job { Job { place: .Mac, ..job(id, repo) } }
 fn mac_up(name: str, phase: Phase) -> Runner { Runner { place: .Mac, ..runner(name, "a/a", phase) } }
 
 test "macOS jobs run only where the owner allows it, and no more than two at a time" {
-    let c = Config { max: 4, repos: [Repo { macos: true, ..on_github("a/a") }, on_github("b/b")] }
+    let c = Config { max: 4, repos: [Repo { macos: .Some(.Mac), ..on_github("a/a") }, on_github("b/b")] }
     let start = Move.Start { repo: "a/a", place: .Mac }
     assert plan(c, [], [mac(1, "a/a"), mac(2, "b/b")], true, 0) == [start.clone()]
     assert plan(c, [], [mac(1, "a/a"), mac(2, "a/a"), mac(3, "a/a"), job(4, "b/b")], true, 0) == [start.clone(), start.clone(), Move.Start { repo: "b/b" }]
@@ -294,23 +294,39 @@ test "macOS jobs run only where the owner allows it, and no more than two at a t
 }
 
 test "a macOS machine that waits for nothing makes room for another repository's" {
-    let c = Config { max: 4, repos: [Repo { macos: true, ..on_github("a/a") }, Repo { macos: true, ..on_github("b/b") }] }
+    let c = Config { max: 4, repos: [Repo { macos: .Some(.Mac), ..on_github("a/a") }, Repo { macos: .Some(.Mac), ..on_github("b/b") }] }
     assert plan(c, [mac_up("x", .Ready), mac_up("y", .Ready)], [mac(1, "b/b")], true, 0) == [Move.Retire { name: "x" }]
+}
+
+test "the owner decides where a job for macOS runs, and only machines are limited to two" {
+    let r = on_github("a/a")
+    for (macos, place) in [(Option<Place>.None, Place.Mac), (.Some(.Mac), .Mac), (.Some(.MacSandbox), .MacSandbox)] {
+        r.macos = macos
+        assert r.place_for(["stoker-macos"]) == .Some(place) && r.place_for(["stoker"]) == .Some(.Linux) && r.place_for(["ubuntu-latest"]) is .None
+    }
+    let c = Config { max: 4, repos: [r.clone()] }
+    let here = Job { place: .MacSandbox, ..job(1, "a/a") }
+    let start = Move.Start { repo: "a/a", place: .MacSandbox }
+    assert plan(c, [], [here.clone(), here.clone(), here.clone()], true, 0, 1) == [start.clone(), start.clone(), start.clone()]
+    // What was meant for the place before the owner chose another waits for a new look.
+    assert plan(c, [mac_up("x", .Ready)], [mac(1, "a/a")], true, 0) == [Move.Retire { name: "x" }]
 }
 
 test "a macOS machine gets at least what Xcode needs" {
     assert on_github("a/a").size(.Linux) == (2, 2)
     assert on_github("a/a").size(.Mac) == (4, 8)
+    // The sandbox has no second macOS to feed.
+    assert on_github("a/a").size(.MacSandbox) == (2, 2)
     assert Repo { cpus: 8, memory_gb: 16, ..on_github("a/a") }.size(.Mac) == (8, 16)
 }
 
 test "a job runs only where its service can run it" {
     let shop = on_gitlab(2, 7, "acme/tools/shop")
-    let c = Config { connections: [Connection { id: GITHUB, service: .GitHub, server: "https://github.com" }, Connection { id: 2, service: .GitLab, server: "https://gitlab.com" }], repos: [Repo { ready: 1, macos: true, ..shop.clone() }] }
+    let c = Config { connections: [Connection { id: GITHUB, service: .GitHub, server: "https://github.com" }, Connection { id: 2, service: .GitLab, server: "https://gitlab.com" }], repos: [Repo { ready: 1, macos: .Some(.Mac), ..shop.clone() }] }
     // A Linux machine could not take its jobs, so none stays ready.
     assert plan(c, [], [], true, 0).is_empty()
     assert plan(c, [], [Job { place: .Linux, ..job(1, shop.id) }, mac(2, shop.id)], true, 0) == [Move.Start { repo: shop.id.clone(), place: .Mac }]
-    c.repos[0].macos = false
+    c.repos[0].macos = .None
     assert plan(c, [Runner { place: .Mac, ..runner("x", shop.id, .Ready) }], [], true, 0) == [Move.Retire { name: "x" }]
 }
 
@@ -321,4 +337,13 @@ test "a server's address says its port" {
 test "a server's address is kept in one way, and never one that would send a token in the open" {
     for (typed, kept) in [("", "https://gitlab.com"), (" GitLab.example.com/ ", "https://gitlab.example.com"), ("https://example.com:8443/gitlab//", "https://example.com:8443/gitlab")] { assert clean_server(typed) == .Some(kept.clone()) }
     for typed in ["http://gitlab.example.com", "https://", "a b", "x\"y", "https://a@b", "file:///etc"] { assert clean_server(typed) is .None }
+}
+
+test "a job can only ask for a plain disk image" {
+    let wish = "My App\n/j/src\n/j/a.dmg\nUDZO\nHFS+\n200m\nzlib-level=9\n1\n"
+    assert read_image_wish(wish) == .Some(ImageWish { volume: "My App", options: ["-srcfolder", "/j/src", "-volname", "My App", "-format", "UDZO", "-fs", "HFS+", "-size", "200m", "-imagekey", "zlib-level=9", "-ov", "/j/a.dmg"] })
+    assert read_image_wish("A\n/s\n/o\n\n\n\n\n\n") == .Some(ImageWish { volume: "A", options: ["-srcfolder", "/s", "-volname", "A", "/o"] })
+    for name in ["", ".", "..", "a/b", "../x", "-ov", "a:b", ".hidden"] { assert read_image_wish("$name\n/s\n/o\n\n\n\n\n\n") is .None }
+    for bad in ["", "A", "A\ns\n/o\n\n\n\n\n\n", "A\n/s\n-o\n\n\n\n\n\n", "A\n/s\n/o\n-help\n\n\n\n\n", "A\n/s\n/o\n\na b\n\n\n\n", "A\n/s\n/o\n\n\n/etc\n\n\n", "A\n/s\n/o\n\n\n\n\n\nmore"] { assert read_image_wish(bad) is .None }
+    assert is_digits("012") && !is_digits("") && !is_digits("1a") && !is_digits("../1")
 }

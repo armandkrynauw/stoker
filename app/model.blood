@@ -38,7 +38,7 @@ pub enum Msg {
     EditScript(str),
     Rebuild(str),
     /// Lets jobs of a repository use macOS machines, or not.
-    MacOS(str),
+    MacOS { repo: str, place: Option<core.Place> },
     /// Deletes the macOS image.
     ForgetMacOS,
     /// `repo` is empty for the limit that all repositories share.
@@ -344,8 +344,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             for i in mut m.st.images { if i.repo == repo { i.build = .Building; i.stage = .Download; i.stage_at = m.now; i.began = m.now } }
             m.todo.push(.Order(core.Order { verb: .Rebuild, name: repo }))
         }
-        .MacOS(repo) => {
-            for r in mut m.cfg.repos { if r.id == repo { r.macos = !r.macos } }
+        .MacOS { repo, place } => {
+            for r in mut m.cfg.repos { if r.id == repo { r.macos = place } }
             m.todo.push(.Save)
         }
         .ForgetMacOS => {
