@@ -13,16 +13,13 @@ pub fn light(name: str, t: engine.Ticket) needs { engine.World } fails { engine.
 pub fn look_at(name: str) -> Option<engine.Look> needs { engine.World } {
     let lines = (engine.inside(name, "${engine.PROBE}${engine.LOAD}${engine.TAKEN}", ["${engine.now()}"], "", 5) ?? "").lines()
     if lines.len() < 3 { return .None }
-    .Some(engine.Look { ended: lines[0] == "inactive" || lines[0] == "failed", taken: lines.len() > 3, use: read_use(lines[1], lines[2]) })
+    .Some(engine.Look { ended: lines[0] == "inactive" || lines[0] == "failed", taken: lines.len() > 3, use: engine.read_use(lines[1], lines[2]) })
 }
 
 pub fn use_of(name: str) -> Option<engine.Use> needs { engine.World } {
     let lines = (engine.inside(name, engine.LOAD, [], "", 2) ?? "").lines()
-    if lines.len() == 2 { .Some(read_use(lines[0], lines[1])) } else { .None }
+    if lines.len() == 2 { .Some(engine.read_use(lines[0], lines[1])) } else { .None }
 }
-
-/// The two lines of `LOAD`.
-fn read_use(cpu: str, memory: str) -> engine.Use { engine.Use { cpu_usec: std.num.parse_u64(cpu) ?? 0, memory_kb: std.num.parse_u64(memory) ?? 0 } }
 
 pub fn heard(name: str) -> str needs { engine.World } { engine.inside(name, engine.LISTEN, [], "", 10) ?? "" }
 

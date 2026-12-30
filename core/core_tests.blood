@@ -95,11 +95,16 @@ test "scaling settles instead of starting and stopping forever" (seed: u64, mut 
 }
 
 test "only jobs that ask for these runners are taken" {
-    assert takes(["stoker"])
-    assert takes(["self-hosted", "linux", "ARM64"])
-    assert !takes(["ubuntu-latest"])
-    assert !takes(["self-hosted", "gpu"])
-    assert !takes([])
+    assert place_for(["stoker"]) == .Some(.Linux)
+    assert place_for(["self-hosted", "linux", "ARM64"]) == .Some(.Linux)
+    assert place_for(["ubuntu-latest"]) is .None
+    assert place_for(["self-hosted", "gpu"]) is .None
+    assert place_for([]) is .None
+    assert place_for(["stoker-macos"]) == .Some(.Mac)
+    assert place_for(["self-hosted", "macOS", "stoker-macos"]) == .Some(.Mac)
+    assert place_for(["self-hosted", "macos"]) is .None
+    assert place_for(["stoker", "stoker-macos"]) is .None
+    assert place_for(["stoker-macos", "linux"]) is .None
 }
 
 test "what is saved is read back" {
@@ -250,4 +255,47 @@ test "jobs of two services never share an id, and GitHub's stay as they were" {
     assert job_id(GITHUB, 74_512_345_678) == 74_512_345_678
     assert job_id(2, 7) != job_id(3, 7) && job_id(2, 7) != job_id(GITHUB, 7)
     assert job_number(job_id(9, 74_512_345_678)) == 74_512_345_678
+}
+
+fn ip(a: u32, b: u32, c: u32, d: u32) -> u32 { a << 24 | b << 16 | c << 8 | d }
+
+test "only addresses on the internet are public" {
+    for (a, b, c, d) in [(127u32, 0u32, 0u32, 1u32), (10, 1, 2, 3), (192, 168, 64, 1), (172, 16, 0, 1), (172, 31, 255, 255), (169, 254, 169, 254), (100, 64, 0, 1), (100, 127, 255, 255), (0, 0, 0, 0), (224, 0, 0, 251), (255, 255, 255, 255), (198, 19, 0, 1)] { assert !is_public(ip(a, b, c, d)) }
+    for (a, b, c, d) in [(1u32, 1u32, 1u32, 1u32), (140, 82, 121, 4), (172, 15, 0, 1), (172, 32, 0, 1), (100, 63, 0, 1), (100, 128, 0, 1), (192, 167, 1, 1), (223, 255, 255, 255), (126, 0, 0, 1), (128, 0, 0, 1)] { assert is_public(ip(a, b, c, d)) }
+}
+
+test "the door reads what programs ask for, and nothing else" {
+    assert read_ask("CONNECT github.com:443 HTTP/1.1") == .Some(Ask { host: "github.com", port: 443 })
+    assert read_ask("GET http://example.com/a?b=c:d HTTP/1.1") == .Some(Ask { host: "example.com", port: 80, path: "/a?b=c:d" })
+    assert read_ask("POST http://example.com:8080 HTTP/1.0") == .Some(Ask { host: "example.com", port: 8080, path: "/" })
+    for bad in ["", "GET / HTTP/1.1", "CONNECT github.com HTTP/1.1", "CONNECT :443 HTTP/1.1", "CONNECT a:0 HTTP/1.1", "CONNECT a:65536 HTTP/1.1", "CONNECT [::1]:443 HTTP/1.1", "CONNECT a@b:443 HTTP/1.1", "CONNECT a:443", "GET ftp://a/ HTTP/1.1", "GET http://user@a/ HTTP/1.1"] { assert read_ask(bad) is .None }
+}
+
+test "a request loses what was only for the door" {
+    assert pass_on(["GET http://a.b/c HTTP/1.1", "Host: a.b", "Proxy-Connection: Keep-Alive", "Proxy-Authorization: x", "Accept: */*", "", ""], "/c") == "GET /c HTTP/1.1\r\nHost: a.b\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+}
+
+fn mac(id: u64, repo: str) -> Job { Job { place: .Mac, ..job(id, repo) } }
+fn mac_up(name: str, phase: Phase) -> Runner { Runner { place: .Mac, ..runner(name, "a/a", phase) } }
+
+test "macOS jobs run only where the owner allows it, and no more than two at a time" {
+    let c = Config { max: 4, repos: [Repo { macos: true, ..on_github("a/a") }, on_github("b/b")] }
+    let start = Move.Start { repo: "a/a", place: .Mac }
+    assert plan(c, [], [mac(1, "a/a"), mac(2, "b/b")], true, 0) == [start.clone()]
+    assert plan(c, [], [mac(1, "a/a"), mac(2, "a/a"), mac(3, "a/a"), job(4, "b/b")], true, 0) == [start.clone(), start.clone(), Move.Start { repo: "b/b" }]
+    assert plan(c, [mac_up("x", .Busy), mac_up("y", .Stopping)], [mac(1, "a/a")], true, 0).is_empty()
+    // A Linux runner that is ready is no use to a macOS job.
+    assert plan(c, [runner("x", "a/a", .Ready)], [mac(1, "a/a")], true, 0) == [start.clone()]
+    assert plan(c, [mac_up("x", .Ready)], [mac(1, "a/a")], true, 0).is_empty()
+}
+
+test "a macOS machine that waits for nothing makes room for another repository's" {
+    let c = Config { max: 4, repos: [Repo { macos: true, ..on_github("a/a") }, Repo { macos: true, ..on_github("b/b") }] }
+    assert plan(c, [mac_up("x", .Ready), mac_up("y", .Ready)], [mac(1, "b/b")], true, 0) == [Move.Retire { name: "x" }]
+}
+
+test "a macOS machine gets at least what Xcode needs" {
+    assert on_github("a/a").size(.Linux) == (2, 2)
+    assert on_github("a/a").size(.Mac) == (4, 8)
+    assert Repo { cpus: 8, memory_gb: 16, ..on_github("a/a") }.size(.Mac) == (8, 16)
 }

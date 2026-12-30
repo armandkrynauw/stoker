@@ -1,0 +1,91 @@
+/// The only way from a job on the Mac to the network. macOS's sandbox can close the network or open one port on this
+/// computer, but cannot tell the internet from the local network. So it opens the port of this door, which looks up each
+/// name itself and connects to the very address that it checked.
+namespace engine
+
+/// The most that a request may say before the door has to know where to.
+const HEAD_MOST: u64 = 65_536
+const CHUNK: u64 = 65_536
+
+/// How many connections a job has at once. The next ones wait. macOS itself keeps dozens open.
+const AT_ONCE: u64 = 400
+
+pub bundle Network = { std.sys.Net, std.sys.Dns, std.sys.Clock, std.tasks.Tasks }
+
+fn open_door() -> std.os.Fd from {} needs { std.sys.Net } fails { Trouble } {
+    try { std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})? } catch { std.sys.IoError { .. } => fail trouble("Could not open a port for the job.") }
+}
+
+/// Lets connections through until its task is cancelled. `own` is `host:port` of the server that the jobs come from, which may be on a private network.
+fn keep_door(door: std.os.Fd, own: str) needs { Network } {
+    let _ = std.tasks.for_n_bounded(AT_ONCE, AT_ONCE) { _ => scope {
+        let ends = std.tasks.scope_token()
+        while !ends.is_cancelled() { serve(door, own) }
+    } }
+}
+
+/// Waits for one connection and serves it.
+fn serve(door: std.os.Fd, own: str) needs { Network } {
+    let near = try { std.sys.Net.accept(door)? } catch { std.sys.IoError { .. } => { std.sys.Clock.sleep(std.time.millis(50)); return } }
+    let_through(near, own)
+    close(move near)
+}
+
+fn close(move fd: std.os.Fd) needs { std.sys.Net } { std.sys.Net.close(move fd) ?? () }
+
+fn let_through(near: std.os.Fd, own: str) needs { Network } {
+    let said = std.bytes.Bytes.new()
+    let .Some(end) = read_head(near, mut said) else { return }
+    let head = said.to_str_range(0, end) ?? ""
+    let lines = head.split("\r\n")
+    let .Some(ask) = core.read_ask(lines[0]) else { answer(near, "400 Bad Request", "Stoker's door did not understand the request."); return }
+    let .Some(ip) = find_address(ask, own) else { answer(near, "403 Forbidden", "Stoker lets jobs on this Mac reach the internet, but not ${ask.host}."); return }
+    let far = try { std.sys.Net.connect(std.sys.SocketAddr.v4(ip, ask.port), .Some(std.os.Timespec { sec: 20, nsec: 0 }))? } catch { std.sys.IoError { .. } => { answer(near, "502 Bad Gateway", "${ask.host} did not answer."); return } }
+    defer close(move far)
+    try {
+        if ask.path.is_empty() { std.sys.Net.send(near, std.bytes.of_str("HTTP/1.0 200 Connection established\r\n\r\n"))? } else { std.sys.Net.send(far, std.bytes.of_str(core.pass_on(lines, ask.path)))? }
+        if said.len() > end { std.sys.Net.send(far, said.view_range(end, said.len()))? }
+    } catch { std.sys.IoError { .. } => return }
+    scope {
+        let back = fork { pump(far, near) }
+        pump(near, far)
+        std.tasks.Task.join_ok(move back)
+    }
+}
+
+/// Reads up to the empty line that ends a request's head. Answers where the head ends, and `said` may hold more.
+fn read_head(near: std.os.Fd, mut said: std.bytes.Bytes) -> Option<u64> needs { std.sys.Net } {
+    while said.len() < HEAD_MOST {
+        let from = std.num.max(said.len(), 3) - 3
+        let got = std.sys.Net.recv_upto(near, mut said, CHUNK) ?? 0
+        if got == 0 { return .None }
+        for i in from..said.len() { if i >= 3 && said.byte(i) == '\n' && said.byte(i - 1) == '\r' && said.byte(i - 2) == '\n' && said.byte(i - 3) == '\r' { return .Some(i + 1) } }
+    }
+    .None
+}
+
+/// The address to connect to, or None when a job may not go there.
+fn find_address(ask: core.Ask, own: str) -> Option<std.sys.Ipv4Addr> needs { Network } {
+    let is_own = "${ask.host}:${ask.port}" == own
+    let mine = [a.bits() for a in std.sys.Net.local_addrs() ?? []]
+    for text in std.sys.Dns.resolve(ask.host) ?? [] {
+        let ip = try { std.sys.Ipv4Addr.parse(text)? } catch { std.Malformed { .. } => continue }
+        if is_own || core.is_public(ip.bits()) && !mine.contains(ip.bits()) { return .Some(ip) }
+    }
+    .None
+}
+
+fn answer(near: std.os.Fd, status: str, why: str) needs { std.sys.Net } {
+    std.sys.Net.send(near, std.bytes.of_str("HTTP/1.1 $status\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: ${why.len() + 1}\r\n\r\n$why\n")) ?? ()
+}
+
+/// Passes on what one side says until it is done, and then tells the other side so.
+fn pump(from: std.os.Fd, to: std.os.Fd) needs { std.sys.Net } {
+    let some = std.bytes.Bytes.new()
+    loop {
+        some.clear()
+        if (std.sys.Net.recv_upto(from, mut some, CHUNK) ?? 0) == 0 { break }
+        try { std.sys.Net.send(to, some.view_of())? } catch { std.sys.IoError { .. } => break }
+    }
+    std.sys.Net.shutdown_write(to) ?? ()
+}

@@ -1,0 +1,110 @@
+/// A macOS machine for each job, copied from the one image that all repositories share. It has no network of its own:
+/// `stoker guest` runs inside it and carries what the job sends to Stoker's door, which only lets it reach the internet.
+namespace engine.macos
+
+/// Starts the runner for one job, in the session of the user that macOS logged in. Programs that sign or open windows
+/// need that session. Standard input: the ticket's secret, and then its script.
+/// $1: the time.
+const LIGHT: str = r#"
+set -e
+date -u "$(date -juf %s "$1" +%m%d%H%M%Y.%S)" > /dev/null
+user=$(id -un 501); home=$(dscl . -read "/Users/$user" NFSHomeDirectory | cut -d ' ' -f 2)
+at=/opt/stoker/run
+install -d -o 501 -m 700 $at
+IFS= read -r secret; printf '%s' "$secret" > $at/secret
+{ printf 'cd; SECRET=$(cat %s/secret); rm -f %s/secret; PROGRAM=/opt/stoker/program\n' $at $at; cat; } > $at/start
+chown 501 $at/secret $at/start; chmod 600 $at/secret
+cat > $at/runner.plist <<S
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>stoker.runner</string>
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>$at/start</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>PATH</key><string>$home/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+<key>LANG</key><string>en_US.UTF-8</string>
+$(for k in HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; do echo "<key>$k</key><string>http://127.0.0.1:3128</string>"; done)
+<key>NO_PROXY</key><string>localhost,127.0.0.1</string><key>no_proxy</key><string>localhost,127.0.0.1</string>
+</dict>
+<key>StandardOutPath</key><string>$at/log</string><key>StandardErrorPath</key><string>$at/log</string>
+<key>RunAtLoad</key><true/><key>ProcessType</key><string>Interactive</string><key>ExitTimeOut</key><integer>60</integer>
+<key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>65536</integer></dict>
+</dict></plist>
+S
+touch $at/log; chown 501 $at/log
+for i in $(seq 300); do launchctl print gui/501 > /dev/null 2>&1 && break; sleep 0.2; done
+launchctl bootstrap gui/501 $at/runner.plist
+# While macOS still logs in, it only starts what is asked for by name.
+launchctl kickstart gui/501/stoker.runner
+for i in $(seq 100); do [ -e $at/secret ] || exit 0; sleep 0.1; done
+echo "macOS did not start the runner."; exit 1
+"#
+
+/// Prints whether the runner is alive, or fails before it has started. Then come what the machine uses, and a line once the runner has a job.
+/// $1: the time, because a clock stands still while the Mac sleeps. $2: what the runner says when it has a job.
+const LOOK: str = r#"
+[ $(($1 - $(date +%s))) -gt 5 ] && date -u "$(date -juf %s "$1" +%m%d%H%M%Y.%S)" > /dev/null
+[ -e /opt/stoker/run/log ] && [ ! -e /opt/stoker/run/secret ] || exit 1
+launchctl print gui/501/stoker.runner 2> /dev/null | grep -q $'^\tpid = ' && echo alive || echo ended
+/opt/stoker/stoker load
+grep -m 1 -o "$2" /opt/stoker/run/log || true
+"#
+
+/// Prints the end of what the running step has said. GitHub's runner keeps it in a file until the step ends, without its secrets.
+const LISTEN: str = r#"
+f=$(ls -t /opt/stoker/run/said/*.log 2> /dev/null | head -1)
+[ -z "$f" ] || tail -c 20000 "$f" | tail -n 60 | sed -E 's/^[0-9-]+T[0-9:.]+Z //'
+"#
+
+/// A shell as the user that jobs run as, in the folder of the job. Arguments: the terminal's rows and columns.
+pub const LOGIN: str = r#"
+at=$(ls -td /opt/stoker/run/work/*/*/.git 2> /dev/null | head -1); at=${at%/.git}
+user=$(id -un 501); typed=$(mktemp)
+# `script` refuses to read from a socket, so what is typed comes through a pipe.
+exec 3<&1
+bash -c 'echo $$ > "$0"; exec cat <&3' "$typed" | {
+  launchctl asuser 501 script -q /dev/null bash -c "stty rows $1 cols $2; cd '${at:-/Users/$user}'; exec sudo -u $user -H TERM=xterm-256color bash -il"
+  kill "$(cat "$typed")"; rm -f "$typed"
+}
+"#
+
+/// Where the image is that every macOS machine is copied from.
+pub fn image_dir() -> str needs { std.sys.Env } { "${engine.home()}/macos" }
+
+/// Whether there is one.
+pub fn has_image() -> bool needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.exists("${image_dir()}/model") ?? false }
+
+pub fn launch(name: str, slot: u64, repo: core.Repo) needs { engine.World } fails { engine.Trouble } {
+    let (cpus, memory_gb) = repo.size(.Mac)
+    engine.delete_machine(name)
+    let dir = engine.machine_dir(name)
+    let _ = engine.run("/bin/mkdir", ["-p", dir.clone()])?
+    let _ = engine.run("/bin/cp", ["-c", "${image_dir()}/disk", "${image_dir()}/nvram", "${image_dir()}/model", dir])?
+    engine.run_machine(name, slot, cpus, memory_gb, "mac")?
+}
+
+pub fn light(name: str, t: engine.Ticket) needs { engine.World } fails { engine.Trouble } {
+    // Two that start at once take twice as long, and a busy Mac takes longer still.
+    engine.await_machine(name, 150)?
+    std.sys.write_text("${engine.machine_dir(name)}/taken", t.taken) ?? ()
+    engine.send_in(name, "${engine.home()}/tools/${t.program}", "/opt/stoker/program")?
+    let _ = engine.inside(name, LIGHT, ["${engine.now()}"], "${t.secret}\n${t.script}", 90)?
+}
+
+pub fn look_at(name: str) -> Option<engine.Look> needs { engine.World } {
+    let taken = std.sys.Fs.read_text("${engine.machine_dir(name)}/taken") ?? ""
+    let lines = (engine.inside(name, LOOK, ["${engine.now()}", taken], "", 8) ?? "").lines()
+    if lines.len() < 3 { return .None }
+    .Some(engine.Look { ended: lines[0] == "ended", taken: lines.len() > 3, use: engine.read_use(lines[1], lines[2]) })
+}
+
+pub fn use_of(name: str) -> Option<engine.Use> needs { engine.World } {
+    let lines = (engine.inside(name, "/opt/stoker/stoker load", [], "", 2) ?? "").lines()
+    if lines.len() == 2 { .Some(engine.read_use(lines[0], lines[1])) } else { .None }
+}
+
+pub fn heard(name: str) -> str needs { engine.World } { engine.inside(name, LISTEN, [], "", 10) ?? "" }
+
+pub fn runner_log(name: str) -> str needs { engine.World } { engine.inside(name, "cat /opt/stoker/run/log", [], "") ?? "" }
+
+pub fn cancel(name: str) needs { engine.World } { let _ = engine.inside(name, "launchctl kill INT gui/501/stoker.runner", [], "") ?? "" }

@@ -5,7 +5,7 @@ namespace store
 struct SettingsRow { max_runners: u64, on_battery: bool, keep_awake: bool, paused: bool, look: str, menu_bar: bool }
 
 @derive(sql.Row)
-struct RepoRow { id: str, connection: u64, number: u64, name: str, ready: u64, cpus: u64, memory_gb: u64 }
+struct RepoRow { id: str, connection: u64, number: u64, name: str, ready: u64, cpus: u64, memory_gb: u64, macos: bool }
 
 @derive(sql.Row)
 struct ConnectionRow { id: u64, service: str, server: str }
@@ -21,8 +21,8 @@ pub fn config() -> core.Config needs { sql.Db } fails { sql.Error } {
         c.look = match s.look { "light" => .Light, "dark" => .Dark, _ => .System }
     }
     c.connections = [core.Connection { id: r.id, service: .GitHub, server: r.server.clone() } for r in sql"select id, service, server from connections order by id".query_as<ConnectionRow>()?]
-    for r in sql"select id, connection, number, name, ready, cpus, memory_gb from projects order by place".query_as<RepoRow>()? {
-        c.repos.push(core.Repo { id: r.id.clone(), connection: r.connection, number: r.number, name: r.name.clone(), ready: r.ready, cpus: r.cpus, memory_gb: r.memory_gb })
+    for r in sql"select id, connection, number, name, ready, cpus, memory_gb, macos from projects order by place".query_as<RepoRow>()? {
+        c.repos.push(core.Repo { id: r.id.clone(), connection: r.connection, number: r.number, name: r.name.clone(), ready: r.ready, cpus: r.cpus, memory_gb: r.memory_gb, macos: r.macos })
     }
     c
 }
@@ -36,7 +36,7 @@ pub fn keep_config(c: core.Config) needs { sql.Db } fails { sql.Error } {
         for n in c.connections { let _ = tx.exec(sql"insert into connections (id, service, server) values (${n.id}, ${match n.service { .GitHub => "github" }}, ${n.server})")? }
         for i in 0..c.repos.len() {
             let r = c.repos[i].clone()
-            let _ = tx.exec(sql"insert into projects (id, connection, number, name, place, ready, cpus, memory_gb) values (${r.id}, ${r.connection}, ${r.number}, ${r.name}, $i, ${r.ready}, ${r.cpus}, ${r.memory_gb})")?
+            let _ = tx.exec(sql"insert into projects (id, connection, number, name, place, ready, cpus, memory_gb, macos) values (${r.id}, ${r.connection}, ${r.number}, ${r.name}, $i, ${r.ready}, ${r.cpus}, ${r.memory_gb}, ${r.macos})")?
         }
     })?
 }

@@ -1,0 +1,53 @@
+/// What a job may connect to, for the places that reach the network through Stoker's door.
+namespace core
+
+/// Networks that are not the internet: this computer, the local network, and addresses that no server on the internet has.
+/// https://www.iana.org/assignments/iana-ipv4-special-registry
+const PRIVATE: [(u32, u32); 14] = [
+    (0x0000_0000, 8), (0x0a00_0000, 8), (0x6440_0000, 10), (0x7f00_0000, 8), (0xa9fe_0000, 16), (0xac10_0000, 12), (0xc000_0000, 24)
+    (0xc000_0200, 24), (0xc0a8_0000, 16), (0xc612_0000, 15), (0xc633_6400, 24), (0xcb00_7100, 24), (0xe000_0000, 4), (0xf000_0000, 4)
+]
+
+/// Whether an IPv4 address is one on the internet.
+pub fn is_public(ip: u32) -> bool {
+    for (net, bits) in PRIVATE { if ip >> (32 - bits) == net >> (32 - bits) { return false } }
+    true
+}
+
+/// What the first line of a request to the door asks for. `path` is empty for a tunnel, which most programs ask for.
+@derive(Eq, Show)
+pub struct Ask { pub host: str, pub port: u16, pub path: str = "" }
+
+/// Reads `CONNECT host:port HTTP/1.1` or `GET http://host/path HTTP/1.1`. None for anything else.
+pub fn read_ask(line: str) -> Option<Ask> {
+    let words = line.split(" ")
+    if words.len() != 3 || !words[2].starts_with("HTTP/1.") { return .None }
+    if words[0] == "CONNECT" { return read_host(words[1], "", 0) }
+    let http = "http://"
+    if !words[1].starts_with(http) { return .None }
+    let rest = words[1][http.len()..].clone()
+    let host = rest.split("/")[0].clone()
+    let path = rest[host.len()..].clone()
+    read_host(host, if path.is_empty() { "/" } else { path }, 80)
+}
+
+/// A name or an IPv4 address with a port. `port` is for one without, unless it is 0.
+fn read_host(text: str, path: str, port: u16) -> Option<Ask> {
+    let parts = text.split(":")
+    if parts.len() > 2 || parts[0].is_empty() || parts[0].len() > 253 { return .None }
+    for i in 0..parts[0].len() { let c = parts[0].byte(i); if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_') { return .None } }
+    let to = if parts.len() == 2 { std.num.parse_u64(parts[1]) ?? 0 } else { port.to_u64() }
+    if to == 0 || to > 65535 { return .None }
+    .Some(Ask { host: parts[0].clone(), port: to.to_u16(), path: path.clone() })
+}
+
+/// The head of a request without the parts that were for the door. The server then closes the connection after its answer,
+/// because the next request on it could be for another server.
+pub fn pass_on(head: Vec<str>, path: str) -> str {
+    let kept: Vec<str> = ["${head[0].split(" ")[0]} $path HTTP/1.1"]
+    for line in head[1..] {
+        let name = line.split(":")[0].lower()
+        if !line.is_empty() && !name.starts_with("proxy-") && name != "connection" && name != "keep-alive" { kept.push(line.clone()) }
+    }
+    "${std.text.join(kept, "\r\n")}\r\nConnection: close\r\n\r\n"
+}

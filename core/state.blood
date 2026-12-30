@@ -39,11 +39,13 @@ pub struct Job {
     /// The memory and virtual processors its runner had, or 0 before it had one.
     pub memory_gb: u64 = 0
     pub cpus: u64 = 0
+    /// Where it runs.
+    pub place: Place = .Linux
 }
 
 /// The kinds of place that a job runs in.
-@derive(std.Json, Eq, Copy)
-pub enum Place { Linux }
+@derive(std.Json, Eq, Copy, Show)
+pub enum Place { Linux, Mac }
 
 @derive(std.Json, Eq, Copy)
 pub enum Phase { Starting, Ready, Busy, Cancelling, Stopping }

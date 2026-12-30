@@ -1,7 +1,7 @@
 /// The database's shape, one version at a time. A released version never changes: add the next one instead.
 namespace store
 
-const MIGRATIONS: [sql.Migration; 4] = [
+const MIGRATIONS: [sql.Migration; 5] = [
     sql.Migration { version: 1, name: "settings, repositories and jobs", up: r#"
         create table settings (
             id integer primary key check (id = 1),
@@ -76,9 +76,13 @@ const MIGRATIONS: [sql.Migration; 4] = [
         update jobs set repository_name = repository, run = case when instr(url, '/job/') > 0 then substr(url, 1, instr(url, '/job/') - 1) else '' end;
         create index jobs_by_run on jobs (run);
     "# },
+    sql.Migration { version: 5, name: "jobs on macOS", up: r#"
+        alter table projects add column macos integer not null default 0;
+        alter table jobs add column place text not null default 'linux';
+    "# },
 ]
 
-pub const NEWEST: i64 = 4
+pub const NEWEST: i64 = 5
 
 /// The version of the open database, or 0 for an empty one.
 pub fn version() -> i64 needs { sql.Db } fails { sql.Error } {

@@ -18,7 +18,7 @@ pub fn edit_script(repo: str) needs { World } {
 /// Opens a shell in a runner's machine, in whichever app opens `.command` files.
 pub fn open_terminal(name: str) needs { World } {
     let path = "${machine_dir(name)}/Terminal.command"
-    std.sys.write_text(path, SHELL.replace("ASK", base64(LOGIN))) ?? ()
+    std.sys.write_text(path, SHELL.replace("ASK", base64(login(place_of(name))))) ?? ()
     let _ = run("/bin/chmod", ["+x", path.clone()]) ?? ""
     let _ = run("/usr/bin/open", [path]) ?? ""
 }
