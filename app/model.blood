@@ -14,7 +14,7 @@ pub enum Page {
 }
 
 @derive(Copy, Eq, std.Json)
-pub enum Group { General, Appearance, GitHub, MacOS, Storage }
+pub enum Group { General, Appearance, GitHub, GitLab, MacOS, Storage }
 
 @derive(Copy, Eq)
 pub enum Limit { Max, Ready, Cpus, Memory }
@@ -50,10 +50,14 @@ pub enum Msg {
     Awake,
     /// Shows or hides Stoker in the menu bar.
     MenuBar,
-    CopyLabel,
-    NewToken,
-    PasteToken,
-    ForgetToken,
+    /// Copies how a job asks for these runners.
+    CopyLabel(core.Service),
+    /// These have the id of a connection. 0 is for a GitLab server that is not connected yet.
+    NewToken(u64),
+    PasteToken(u64),
+    ForgetToken(u64),
+    /// The address of a GitLab server, as it is typed.
+    Server(str),
     LookForUpdate,
     InstallUpdate,
     /// Opens or closes the list of commands.
@@ -68,7 +72,7 @@ pub enum Msg {
 
 /// Work the window asks of the outside.
 @derive(Eq)
-pub enum Task { Save, Order(core.Order), Visit(str), EditScript(str), Terminal(str), Copy(str), PasteToken, ForgetToken }
+pub enum Task { Save, Order(core.Order), Visit(str), EditScript(str), Terminal(str), Copy(str), PasteToken(u64), ForgetToken(u64) }
 
 /// A repository's finished jobs, asked for because `recent` may not reach back to them.
 pub struct Found { repo: str, jobs: Vec<core.Job> }
@@ -103,6 +107,8 @@ pub struct Model {
     /// The runs that were opened or closed by hand, and whether each is open.
     folds: Vec<(str, bool)> = []
     search: str = ""
+    /// The address that was typed for a new GitLab server. Empty for gitlab.com.
+    server: str = ""
     days: u64 = 30
     /// The newest finished jobs, those of the open page, and the one that is open with its steps and samples.
     recent: Vec<core.Job> = []
@@ -137,8 +143,20 @@ pub struct Model {
 
 pub const TOKEN_PAGE: str = "https://github.com/settings/personal-access-tokens/new?name=Stoker&description=Registers+runners+on+this+Mac&expires_in=90&actions=read&administration=write"
 pub const TOKENS_PAGE: str = "https://github.com/settings/personal-access-tokens"
-pub const RUNS_ON: str = "runs-on: ${core.LABEL}"
-pub const RUNS_ON_MACOS: str = "runs-on: ${core.MAC_LABEL}"
+const GITLAB_TOKEN: str = "/-/user_settings/personal_access_tokens?name=Stoker&description=Registers+runners+on+this+Mac&scopes=read_api,create_runner,manage_runner"
+
+/// How a job asks for these runners.
+pub fn asks(s: core.Service) -> str { match s { .GitHub => "runs-on: ${core.LABEL}", .GitLab => "tags: [${core.MAC_LABEL}]" } }
+
+/// The service of a repository or of a job in it. One that was removed was on GitHub, or its id says otherwise.
+pub fn Model.service(m: Model, id: str) -> core.Service { m.cfg.service(m.cfg.find(id) ?? core.on_github(id)) }
+
+pub fn Model.server_of(m: Model, connection: u64) -> Option<str> {
+    for n in m.cfg.connections { if n.id == connection { return .Some(n.server.clone()) } }
+    core.clean_server(m.server)
+}
+
+const BAD_SERVER: str = "This is not the address of a server. It looks like https://gitlab.example.com."
 
 pub fn Limit.bounds(l: Limit) -> (u64, u64) { match l { .Max => (1, 20), .Ready => (0, 4), .Cpus => (1, 8), .Memory => (2, 16) } }
 
@@ -195,7 +213,13 @@ pub fn Model.wanted(m: Model) -> str {
 }
 
 /// What the image and the setup script of the open page go by, or empty.
-pub fn Model.imaged(m: Model) -> str { if m.page == .Settings(.MacOS) { core.MACOS.clone() } else { m.wanted() } }
+pub fn Model.imaged(m: Model) -> str {
+    match m.page {
+        .Settings(.MacOS) => core.MACOS.clone()
+        .Setup(id) => if m.service(id).places().contains(.Linux) { m.wanted() } else { core.MACOS.clone() }
+        _ => m.wanted()
+    }
+}
 
 /// The finished jobs of the open page's repository, or none until they are read.
 pub fn Model.finished(m: Model) -> Option<Vec<core.Job>> {
@@ -340,14 +364,18 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Days(days) => { m.days = days; m.sums = .Some(sums(m)) }
         .Awake => { m.cfg.awake = !m.cfg.awake; m.todo.push(.Save) }
         .MenuBar => { m.cfg.menu = !m.cfg.menu; m.todo.push(.Save) }
-        .CopyLabel => { m.copied = true; m.todo.push(.Copy(RUNS_ON)) }
-        .NewToken => m.todo.push(.Visit(TOKEN_PAGE))
-        .PasteToken => m.todo.push(.PasteToken)
+        .CopyLabel(service) => { m.copied = true; m.todo.push(.Copy(asks(service))) }
+        .NewToken(connection) => {
+            if connection == core.GITHUB { m.todo.push(.Visit(TOKEN_PAGE)); return }
+            if m.server_of(connection) is .Some(server) { m.todo.push(.Visit("$server$GITLAB_TOKEN")) } else { m.note = BAD_SERVER }
+        }
+        .PasteToken(connection) => if m.server_of(connection) is .None { m.note = BAD_SERVER } else { m.todo.push(.PasteToken(connection)) }
+        .Server(typed) => m.server = move typed
         .LookForUpdate => { m.st.update = core.Update {}; m.todo.push(.Order(core.Order { verb: .LookForUpdate })) }
         .InstallUpdate => { m.installing = true; m.todo.push(.Order(core.Order { verb: .InstallUpdate })) }
-        .ForgetToken => {
-            if sure != "token" { m.sure = "token"; return }
-            m.todo.push(.ForgetToken)
+        .ForgetToken(connection) => {
+            if sure != "token-$connection" { m.sure = "token-$connection"; return }
+            m.todo.push(.ForgetToken(connection))
         }
     }
 }

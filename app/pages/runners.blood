@@ -72,7 +72,7 @@ fn first(jobs: Vec<core.Job>, most: u64) -> Vec<core.Job> { [jobs[i].clone() for
 fn at_rest(p: Pal, mut v: ui.View<Msg>) {
     v.col("rest", ui.Box { style: v.style(ui.Style { bg: .Some(p.card), radius: 12.0 }), w: .Fill, h: .Fixed(RUNNER_H), gap: 3.0, align: .Center, justify: .Center }) { mut v =>
         say(mut v, "title", "No job is running", 13.0, MED, p.text)
-        say(mut v, "text", "A runner starts when GitHub sends one.", 12.5, REG, p.soft)
+        say(mut v, "text", "A runner starts when one is sent.", 12.5, REG, p.soft)
     }
 }
 

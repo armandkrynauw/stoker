@@ -17,12 +17,15 @@ pub fn Model.trouble(m: Model) -> Option<Trouble> {
 
 /// Puts what the helper said into words. What is not known here is shown as it is.
 fn explain(said: str) -> Trouble {
+    if said.contains("GitLab refused the token") { return Trouble { title: "GitLab refused the token", text: "It ended or was deleted. Create a new one and paste it.", fix: .Some(("Replace token", .Go(.Settings(.GitLab)))) } }
+    if said.contains("Turn on macOS") { return Trouble { title: "A job waits for macOS", text: "${core.short(said.split(" has a job")[0].clone())} does not run macOS jobs yet. Turn that on on its page." } }
     if said.contains("GitHub refused the token") { return Trouble { title: "GitHub refused the token", text: "It ended or was deleted. Create a new one and paste it.", fix: .Some(("Replace token", .Go(.Settings(.GitHub)))) } }
     let first = said.split(". ")[0].clone()
     let what = if first.starts_with(UNREAD) { core.short(first[UNREAD.len()..].clone()) } else { "GitHub" }
     let why = if first.starts_with(UNREAD) { said.replace("$first. ", "") } else { said.clone() }
-    if why.contains("no access") { return Trouble { title: "No access to $what", text: "The token does not allow it. Change its access on GitHub.", fix: .Some(("Open token settings", .Visit(TOKENS_PAGE))) } }
-    if said.contains("curl") { return Trouble { title: "GitHub cannot be reached", text: "Check the internet connection. $AGAIN" } }
+    if why.contains("no access") { return Trouble { title: "No access to $what", text: "The token does not allow it. Change its access, or replace it in Settings.", fix: .Some(("Open token settings", .Visit(TOKENS_PAGE))) } }
+    if said.contains("curl") { return Trouble { title: "The server cannot be reached", text: "Check the internet connection. $AGAIN" } }
+    if why.starts_with("GitLab") { return Trouble { title: "GitLab has a problem", text: "${why.trim_end().replace(" Stoker keeps trying.", "")} $AGAIN" } }
     if why.starts_with("GitHub") { return Trouble { title: "GitHub has a problem", text: "${why.trim_end().replace(" Stoker keeps trying.", "")} $AGAIN" } }
     if said.starts_with("The database") { return Trouble { title: "Stoker cannot use its data", text: said.clone() } }
     if said.starts_with("Could not start a runner.") { return Trouble { title: "A runner did not start", text: said.replace("Could not start a runner. ", "") } }

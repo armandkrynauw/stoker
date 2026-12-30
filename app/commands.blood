@@ -21,7 +21,8 @@ pub fn Model.commands(m: Model) -> Vec<Command> {
         for r in m.st.runners { if r.phase == .Busy { if r.job is .Some(j) { all.push(Command { icon: "terminal", name: "Open terminal", about: j.name.clone(), msg: .Terminal(r.name.clone()) }) } } }
         for r in m.cfg.repos { all.push(Command { icon: "shippingbox", name: core.short(r.name), about: "Repository", msg: .Go(.Repo(r.id.clone())) }) }
         for r in m.cfg.repos {
-            all.push(Command { icon: "arrow.up.right", name: "Open on GitHub", about: core.short(r.name), msg: .Visit("https://github.com/${r.name}") })
+            all.push(Command { icon: "arrow.up.right", name: "Open on ${m.cfg.service(r).name()}", about: core.short(r.name), msg: .Visit(m.cfg.page(r)) })
+            if !m.cfg.allows(r.id, .Linux) { continue }
             all.push(Command { icon: "pencil", name: "Edit setup script", about: core.short(r.name), msg: .EditScript(r.id.clone()) })
             if m.st.image(r.id).build != .Building { all.push(Command { icon: "arrow.clockwise", name: "Prepare image again", about: core.short(r.name), msg: .Rebuild(r.id.clone()) }) }
         }
@@ -29,7 +30,8 @@ pub fn Model.commands(m: Model) -> Vec<Command> {
             all.push(Command { icon: "pencil", name: "Edit setup script", about: "macOS", msg: .EditScript(core.MACOS.clone()) })
             if m.st.image(core.MACOS).build != .Building { all.push(Command { icon: "arrow.clockwise", name: "Prepare image again", about: "macOS", msg: .Rebuild(core.MACOS.clone()) }) }
         }
-        all.push(Command { icon: "doc.on.doc", name: "Copy $RUNS_ON", msg: .CopyLabel })
+        all.push(Command { icon: "doc.on.doc", name: "Copy ${asks(.GitHub)}", msg: .CopyLabel(.GitHub) })
+        if m.cfg.connections.any({ n => n.service == .GitLab }) { all.push(Command { icon: "doc.on.doc", name: "Copy ${asks(.GitLab)}", msg: .CopyLabel(.GitLab) }) }
     }
     all.push(Command { icon: "plus", name: "Add repository", msg: .Go(.Setup("")) })
     for (g, icon, name) in GROUPS { all.push(Command { icon: icon.clone(), name: name.clone(), about: "Settings", msg: .Go(.Settings(g)) }) }
