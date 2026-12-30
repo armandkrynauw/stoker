@@ -27,6 +27,9 @@ mkdir -p $STOKER_HOME/setup && cp tests/runner.sh $STOKER_HOME/setup/test--demo.
 sqlite3 $STOKER_HOME/stoker.db "insert into projects values ('test/demo', 1, 0, 'test/demo', 0, 1, 2, 4, 0)"
 ```
 
+> [!CAUTION]
+> Try changes to the macOS sandbox only in a virtual machine with macOS. A mistake in its rules can lock your keychains or stop your programs.
+
 CI runs on GitHub's own Macs. Never move it to a Stoker runner: this repository is public, so a pull request could run code on somebody's Mac.
 
 ## Release

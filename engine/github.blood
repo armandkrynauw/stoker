@@ -102,7 +102,7 @@ fn job_of(repo: core.Repo, j: GhJob) -> core.Job {
     let outcome = outcome_of(j.status, j.conclusion ?? "")
     let steps = [core.Step { name: s.name.clone(), outcome: outcome_of(s.status, s.conclusion ?? ""), since: engine.seconds_of(s.started_at ?? ""), took: between(engine.seconds_of(s.started_at ?? ""), engine.seconds_of(s.completed_at ?? "")) } for s in j.steps]
     core.Job {
-        id: core.job_id(repo.connection, j.id), repo: repo.id.clone(), repo_name: repo.name.clone(), run: run_of(owned(j.html_url)), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps, place: core.place_for(j.labels) ?? .Linux
+        id: core.job_id(repo.connection, j.id), repo: repo.id.clone(), repo_name: repo.name.clone(), run: run_of(owned(j.html_url)), name: j.name.clone(), workflow: owned(j.workflow_name), branch: owned(j.head_branch), url: owned(j.html_url), outcome, steps, place: repo.place_for(j.labels) ?? .Linux
         since: if outcome == .Waiting { engine.seconds_of(j.created_at ?? "") } else { started }
         took: between(started, engine.seconds_of(j.completed_at ?? "")), waited: if outcome == .Waiting { 0 } else { between(engine.seconds_of(j.created_at ?? ""), started) }
     }
@@ -132,9 +132,9 @@ pub fn repos_reached(token: str) -> Vec<str> needs { engine.World } fails { engi
 
 /// Starts GitHub's runner for one job on macOS. Prebuilt tools expect to be in a folder with this name.
 const MAC_START: str = r#"
-mkdir runner && tar xzf "$PROGRAM" -C runner && ln -s ~/runner/_diag/pages /opt/stoker/run/said && ln -s ~/runner/_work /opt/stoker/run/work || exit 1
+mkdir runner && tar xzf "$PROGRAM" -C runner && ln -s ~/runner/_diag/pages "$PLACE/said" && ln -s ~/runner/_work "$PLACE/work" || exit 1
 export ACTIONS_RUNNER_INPUT_JITCONFIG="$SECRET" RUNNER_MANUALLY_TRAP_SIG=1 ImageOS="macos$(sw_vers -productVersion | cut -d . -f 1)" RUNNER_TOOL_CACHE=~/hostedtoolcache AGENT_TOOLSDIRECTORY=~/hostedtoolcache
-unset SECRET PROGRAM
+unset SECRET PROGRAM PLACE
 exec ~/runner/run.sh
 "#
 
@@ -209,10 +209,10 @@ pub fn save_log(from: engine.Source, job: u64) needs { engine.World } {
 }
 
 pub fn sign_up(from: engine.Source, name: str, place: core.Place) -> engine.Ticket needs { engine.World } fails { engine.Trouble } {
-    let program = if place == .Mac { fetch_runner()? } else { "" }
+    let program = if place != .Linux { fetch_runner()? } else { "" }
     let body = std.json.encode(GhNewRunner { name: name.clone(), labels: core.labels_of(place) })
     let new = understand<GhJit>(call("POST", "/repos/${from.repo.name}/actions/runners/generate-jitconfig", body, from.token)?)?
-    engine.Ticket { id: new.runner.id, secret: new.encoded_jit_config, program, script: if place == .Mac { MAC_START } else { "" }, taken: "Running job:" }
+    engine.Ticket { id: new.runner.id, secret: new.encoded_jit_config, program, script: if place != .Linux { MAC_START } else { "" }, taken: "Running job:" }
 }
 
 /// Fails when GitHub has just given the runner a job, which is how a retiring runner is kept.

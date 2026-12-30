@@ -3,7 +3,7 @@
   <h1></h1>
 </div>
 
-Stoker is a small macOS app that runs GitHub Actions and GitLab CI jobs on your own Mac. Every job gets a fresh machine, Linux with Docker or macOS with Xcode, and the machine is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 15 or later.
+Stoker is a small macOS app that runs GitHub Actions and GitLab CI jobs on your own Mac. Every job gets a fresh place to run, Linux with Docker or macOS with Xcode, and it is deleted when the job ends. More machines start when jobs wait, up to a limit you choose. It needs an Apple silicon Mac with macOS 15 or later.
 
 ![The Stoker window with two busy runners, one waiting job and the last results](docs/window.png)
 
@@ -37,7 +37,7 @@ runs-on: stoker
 GitLab jobs run on [macOS](#macos), for example to build and sign a Mac app. Linux jobs from GitLab don't work yet.
 
 1. In **Settings**, choose **GitLab** and add your server, or gitlab.com. Create the token there and paste it. The token's owner needs the role Maintainer in the project.
-2. Add a project, open it, and turn on **Run macOS jobs**.
+2. Add a project, open it, and choose where its [macOS jobs](#macos) run.
 3. Send a job to your Mac in `.gitlab-ci.yml`:
 
 ```yaml
@@ -55,17 +55,29 @@ Ubuntu 24.04 on ARM64, with Docker, Compose, Buildx, Git, Git LFS, the GitHub CL
 
 Jobs can run on macOS too, for example to build and sign a Mac app:
 
-1. Open the repository and turn on **Run macOS jobs**.
-2. Wait about half an hour, once. Stoker downloads macOS from Apple, which is 20 GB, and prepares an image that all repositories share. It needs 60 GB of free space for this, and the image takes about 30 GB after that.
-3. Use the other label in the workflow:
+1. Open the repository and choose where its macOS jobs run.
+2. Use the other label in the workflow:
 
 ```yaml
 runs-on: stoker-macos
 ```
 
-These jobs get the same version of Xcode as your Mac, or only its command line tools if you don't have Xcode, and Homebrew. Jobs can sign apps, make disk images and use `sudo`. For more, choose **Write script** in **Settings**, **macOS**.
+There are two places to choose from:
 
-Apple allows two macOS machines at a time on one Mac. Each gets at least 4 CPUs and 8 GB of memory. Downloads aren't kept for the next job yet.
+| | Sandbox | Virtual machine |
+| --- | --- | --- |
+| Disk space | None between jobs | About 30 GB, and 60 GB free to prepare it |
+| First use | At once | About half an hour. Stoker downloads 20 GB from Apple |
+| Runs in | Your own macOS, closed off with Apple's sandbox | A macOS of its own |
+| Tools | Those on your Mac | The same Xcode as your Mac, Homebrew, and what your script installs |
+| At a time | As many as your limit | Two, which is Apple's limit |
+| `sudo` | No | Yes |
+
+Both can sign apps and make disk images, and downloads aren't kept for the next job yet.
+
+**Sandbox.** A job can't read your files or open your keychains, and nothing of it stays behind. It still shares macOS with you, so choose it only for code you trust. These don't work there: `notarytool`, simulators, and `hdiutil attach`, which `create-dmg` needs. Use `hdiutil create -srcfolder` to make a disk image.
+
+**Virtual machine.** To install more in the image, choose **Write script** in **Settings**, **macOS**. Each machine gets at least 4 CPUs and 8 GB of memory.
 
 ## Good to know
 
@@ -76,7 +88,7 @@ Apple allows two macOS machines at a time on one Mac. Each gets at least 4 CPUs 
 - **x86-64.** Programs and containers made for x86-64 run too if Rosetta is installed on your Mac. To install it, run `softwareupdate --install-rosetta`.
 - **Battery.** Jobs wait until you plug in, unless you allow them.
 - **Sleep.** The Mac stays awake during jobs, unless you close the lid.
-- **Terminal.** Open a running job and choose **Open terminal** to look around its machine. It closes when the job ends.
+- **Terminal.** Open a running job and choose **Open terminal** to look around its machine. It closes when the job ends. The macOS sandbox has no terminal.
 - **Token.** It stays in your Keychain.
 - **Network.** Jobs reach the internet over IPv4, but not your Mac or local network. A Linux job with `sudo` can undo that, so only run code you trust. A macOS job can't, but it reaches the internet through a proxy, which a few programs don't use.
 

@@ -1,0 +1,45 @@
+/// A disk image that a job on the Mac itself asks Stoker to make. The job writes the wish, so nothing in it is trusted.
+namespace core
+
+/// The name of the image's volume, and what `hdiutil create` gets.
+@derive(Eq, Show)
+pub struct ImageWish { pub volume: str, pub options: Vec<str> }
+
+/// Reads a wish: the volume's name, the folder, the image, the format, the file system, the size, the key and `1` to replace
+/// the image, each on a line of its own. None when there is anything in it that is not plainly one of those.
+pub fn read_image_wish(text: str) -> Option<ImageWish> {
+    let lines = text.split("\n")
+    if lines.len() != 9 || !lines[8].is_empty() { return .None }
+    let (volume, from, to) = (lines[0].clone(), lines[1].clone(), lines[2].clone())
+    // The volume's name becomes a part of a path.
+    if volume.is_empty() || volume.len() > 200 || volume.starts_with(".") || volume.starts_with("-") || volume.contains("/") || volume.contains(":") { return .None }
+    if !from.starts_with("/") || !to.starts_with("/") { return .None }
+    let options: Vec<str> = ["-srcfolder", from, "-volname", volume.clone()]
+    let named: [(str, u64); 4] = [("-format", 3), ("-fs", 4), ("-size", 5), ("-imagekey", 6)]
+    for (flag, i) in named {
+        let said = lines[i].clone()
+        if said.is_empty() { continue }
+        if !is_plain(said) { return .None }
+        options.push(flag.clone())
+        options.push(move said)
+    }
+    if lines[7] == "1" { options.push("-ov") }
+    options.push(to)
+    .Some(ImageWish { volume, options })
+}
+
+/// Whether a text is one short word that no program takes for an option or a path.
+fn is_plain(s: str) -> bool {
+    if s.len() > 40 || s.starts_with("-") { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '+' || b == '-' || b == '=' || b == '.') { return false }
+    }
+    true
+}
+
+/// Whether a text has digits only, and at least one.
+pub fn is_digits(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < '0' || s.byte(i) > '9' { return false } }
+    !s.is_empty()
+}

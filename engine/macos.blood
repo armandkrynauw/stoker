@@ -12,7 +12,7 @@ user=$(id -un 501); home=$(dscl . -read "/Users/$user" NFSHomeDirectory | cut -d
 at=/opt/stoker/run
 install -d -o 501 -m 700 $at
 IFS= read -r secret; printf '%s' "$secret" > $at/secret
-{ printf 'cd; SECRET=$(cat %s/secret); rm -f %s/secret; PROGRAM=/opt/stoker/program\n' $at $at; cat; } > $at/start
+{ printf 'cd; SECRET=$(cat %s/secret); rm -f %s/secret; PROGRAM=/opt/stoker/program; PLACE=%s\n' $at $at $at; cat; } > $at/start
 chown 501 $at/secret $at/start; chmod 600 $at/secret
 cat > $at/runner.plist <<S
 <?xml version="1.0" encoding="UTF-8"?>
@@ -51,8 +51,9 @@ grep -m 1 -o "$2" /opt/stoker/run/log || true
 "#
 
 /// Prints the end of what the running step has said. GitHub's runner keeps it in a file until the step ends, without its secrets.
-const LISTEN: str = r#"
-f=$(ls -t /opt/stoker/run/said/*.log 2> /dev/null | head -1)
+/// $1: the folder that the runner left it in.
+pub const LISTEN: str = r#"
+f=$(ls -t "$1"/said/*.log 2> /dev/null | head -1)
 [ -z "$f" ] || tail -c 20000 "$f" | tail -n 60 | sed -E 's/^[0-9-]+T[0-9:.]+Z //'
 "#
 
@@ -109,7 +110,7 @@ pub fn use_of(name: str) -> Option<engine.Use> needs { engine.World } {
     if lines.len() == 2 { .Some(engine.read_use(lines[0], lines[1])) } else { .None }
 }
 
-pub fn heard(name: str) -> str needs { engine.World } { engine.inside(name, LISTEN, [], "", 10) ?? "" }
+pub fn heard(name: str) -> str needs { engine.World } { engine.inside(name, LISTEN, ["/opt/stoker/run"], "", 10) ?? "" }
 
 pub fn runner_log(name: str) -> str needs { engine.World } { engine.inside(name, "cat /opt/stoker/run/log", [], "") ?? "" }
 

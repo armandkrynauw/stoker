@@ -6,7 +6,7 @@ fn setup_page(m: Model, repo: str, p: Pal, mut v: ui.View<Msg>) {
     let connected = m.st.token
     let chosen = connected && !repo.is_empty()
     let linux = !chosen || m.service(repo).places().contains(.Linux)
-    let ready = chosen && if linux { image.build == .Ready } else { m.cfg.allows(repo, .Mac) && m.st.image(core.MACOS).build == .Ready }
+    let ready = chosen && if linux { image.build == .Ready } else { m.cfg.allows(repo, .MacSandbox) || m.cfg.allows(repo, .Mac) && m.st.image(core.MACOS).build == .Ready }
     let jobs: Option<Vec<core.Job>> = if chosen { m.listed() } else { .None }
     frame(mut v, "setup", if m.cfg.repos.is_empty() || m.cfg.repos.len() == 1 && chosen { "Set up Stoker" } else { "Add repository" }, .None, p, { mut v => v.space() }) { mut v =>
         stage(mut v, 1, "Connect GitHub or GitLab", connected, true, p) { mut v =>
@@ -20,10 +20,10 @@ fn setup_page(m: Model, repo: str, p: Pal, mut v: ui.View<Msg>) {
             }
         }
         stage(mut v, 2, if chosen { m.cfg.name(repo) } else { "Choose a repository" }, chosen, connected, p) { mut v => if connected && !chosen { choices(m, p, mut v) } }
-        stage(mut v, 3, if linux { "Prepare its runner image" } else { "Prepare the macOS image" }, ready, chosen, p) { mut v =>
+        stage(mut v, 3, if linux { "Prepare its runner image" } else { "Choose where its jobs run" }, ready, chosen, p) { mut v =>
             if chosen && !ready && !linux {
-                say(mut v, "why", "Every job starts from a fresh copy of this macOS machine. It takes about half an hour, once, and all repositories share it.", 13.0, REG, p.soft)
-                if m.cfg.allows(repo, .Mac) { image_card(m, core.MACOS, "", p, mut v) } else { macos_card(m, repo, "", p, mut v) }
+                macos_card(m, repo, "", p, mut v)
+                if m.cfg.allows(repo, .Mac) { image_card(m, core.MACOS, "", p, mut v) }
             }
             if chosen && !ready && linux {
                 say(mut v, "why", "Every job starts from a fresh copy of this Linux machine. It takes a few minutes, once.", 13.0, REG, p.soft)

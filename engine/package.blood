@@ -8,7 +8,7 @@ Package {
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
     ffi: Ffi {
-        symbols: ["stoker_machine", "stoker_guest", "stoker_usage", "stoker_load", "stoker_newest_macos", "stoker_install_macos"]
-        macos: Link { c_sources: ["native/machine.m", "native/guest.c", "native/usage.m", "native/install.m"], c_flags: ["-fobjc-arc"], frameworks: ["Foundation", "Virtualization"] }
+        symbols: ["stoker_machine", "stoker_guest", "stoker_usage", "stoker_load", "stoker_newest_macos", "stoker_install_macos", "stoker_marked", "stoker_end", "stoker_unlock"]
+        macos: Link { c_sources: ["native/machine.m", "native/guest.c", "native/usage.m", "native/install.m", "native/marked.m", "native/unlock.m"], c_flags: ["-fobjc-arc"], frameworks: ["Foundation", "Virtualization"] }
     }
 }

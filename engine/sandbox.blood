@@ -15,34 +15,37 @@ pub struct Look { ended: bool, taken: bool, use: Use }
 
 /// Starts a place without waiting for it. Answers which version of the kept downloads it got. `own` is the `host:port` of the server
 /// that the job comes from, which it may reach even on the local network.
-fn launch(place: core.Place, name: str, slot: u64, repo: core.Repo, own: str) -> i64 needs { World } fails { Trouble } { match place { .Linux => linux.launch(name, slot, repo)?, .Mac => { macos.launch(name, slot, repo, own)?; 0i64 } } }
+fn launch(place: core.Place, name: str, slot: u64, repo: core.Repo, own: str) -> i64 needs { World } fails { Trouble } { match place { .Linux => linux.launch(name, slot, repo)?, .Mac => { macos.launch(name, slot, repo, own)?; 0i64 }, .MacSandbox => { local.launch(name, own)?; 0i64 } } }
 
 /// Waits until the place is there, and starts the runner in it for one job.
-fn light(place: core.Place, name: str, t: Ticket) needs { World } fails { Trouble } { match place { .Linux => linux.light(name, t)?, .Mac => macos.light(name, t)? } }
+fn light(place: core.Place, name: str, t: Ticket) needs { World } fails { Trouble } { match place { .Linux => linux.light(name, t)?, .Mac => macos.light(name, t)?, .MacSandbox => local.light(name, t)? } }
 
 /// Whether the runner has ended, whether it has a job, and what it uses. None when the place doesn't answer.
-fn look_at(place: core.Place, name: str) -> Option<Look> needs { World } { match place { .Linux => linux.look_at(name), .Mac => macos.look_at(name) } }
+fn look_at(place: core.Place, name: str) -> Option<Look> needs { World } { match place { .Linux => linux.look_at(name), .Mac => macos.look_at(name), .MacSandbox => local.look_at(name) } }
 
 /// Only what it uses, which is quicker.
-fn use_of(place: core.Place, name: str) -> Option<Use> needs { World } { match place { .Linux => linux.use_of(name), .Mac => macos.use_of(name) } }
+fn use_of(place: core.Place, name: str) -> Option<Use> needs { World } { match place { .Linux => linux.use_of(name), .Mac => macos.use_of(name), .MacSandbox => local.use_of(name) } }
 
 /// The end of what the running step has said, or empty.
-fn heard(place: core.Place, name: str) -> str needs { World } { match place { .Linux => linux.heard(name), .Mac => macos.heard(name) } }
+fn heard(place: core.Place, name: str) -> str needs { World } { match place { .Linux => linux.heard(name), .Mac => macos.heard(name), .MacSandbox => local.heard(name) } }
 
 /// What the runner itself said.
-fn runner_log(place: core.Place, name: str) -> str needs { World } { match place { .Linux => linux.runner_log(name), .Mac => macos.runner_log(name) } }
+fn runner_log(place: core.Place, name: str) -> str needs { World } { match place { .Linux => linux.runner_log(name), .Mac => macos.runner_log(name), .MacSandbox => local.runner_log(name) } }
 
 /// Has the runner cancel its job and end. It tells its service first, so this doesn't wait for it.
-fn cancel(place: core.Place, name: str) needs { World } { match place { .Linux => linux.cancel(name), .Mac => macos.cancel(name) } }
+fn cancel(place: core.Place, name: str) needs { World } { match place { .Linux => linux.cancel(name), .Mac => macos.cancel(name), .MacSandbox => local.cancel(name) } }
 
 /// Makes what the job downloaded the start of later jobs, unless another job did so since `version`.
-fn keep_downloads(place: core.Place, name: str, repo: str, version: i64) needs { World } fails { Trouble } { match place { .Linux => keep(name, repo, version)?, .Mac => () } }
+fn keep_downloads(place: core.Place, name: str, repo: str, version: i64) needs { World } fails { Trouble } { match place { .Linux => keep(name, repo, version)?, .Mac | .MacSandbox => () } }
 
 /// What a terminal in the place runs. Arguments: its rows and columns.
-fn login(place: core.Place) -> str { match place { .Linux => LOGIN, .Mac => macos.LOGIN } }
+fn login(place: core.Place) -> str { match place { .Linux => LOGIN, .Mac => macos.LOGIN, .MacSandbox => "echo 'A job in the sandbox has no terminal.'" } }
 
 /// The kind of a place that is known by its name only, such as one that a crash left behind.
-fn place_of(name: str) -> core.Place needs { std.sys.Fs, std.sys.Env } { if std.sys.Fs.exists("${machine_dir(name)}/model") ?? false { .Mac } else { .Linux } }
+fn place_of(name: str) -> core.Place needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Fs.exists("${machine_dir(name)}/model") ?? false { return .Mac }
+    if local.is_here(name) { .MacSandbox } else { .Linux }
+}
 
 /// Ends everything in the place and deletes it.
-fn clear(place: core.Place, name: str) needs { World } { match place { .Linux | .Mac => delete_machine(name) } }
+fn clear(place: core.Place, name: str) needs { World } { match place { .Linux | .Mac => delete_machine(name), .MacSandbox => local.clear(name) } }

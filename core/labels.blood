@@ -10,9 +10,9 @@ pub const MAC_LABEL: str = "stoker-macos"
 const MAC_LABELS: [str; 4] = ["self-hosted", "macos", "arm64", MAC_LABEL]
 
 /// What a runner in this kind of place tells its service.
-pub fn labels_of(place: Place) -> Vec<str> { match place { .Linux => LABELS.to_vec(), .Mac => MAC_LABELS.to_vec() } }
+pub fn labels_of(place: Place) -> Vec<str> { match place { .Linux => LABELS.to_vec(), .Mac | .MacSandbox => MAC_LABELS.to_vec() } }
 
-/// Where a job that asks for `wanted` runs, or None when it is not for these runners.
+/// What a job that asks for `wanted` needs, or None when it is not for these runners. `Mac` stands for macOS of any kind.
 pub fn place_for(wanted: Vec<str>) -> Option<Place> {
     if fits(wanted, LABELS) && (has(wanted, LABEL) || has(wanted, "self-hosted")) { return .Some(.Linux) }
     if fits(wanted, MAC_LABELS) && has(wanted, MAC_LABEL) { return .Some(.Mac) }

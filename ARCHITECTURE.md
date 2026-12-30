@@ -1,6 +1,6 @@
 # Architecture
 
-Stoker is one program with eight jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`), one virtual machine (`machine`), the start of one runner (`light`), what Stoker does inside a macOS machine (`guest`), and the installation of macOS (`install`).
+Stoker is one program with ten jobs, picked by its first argument in `app/main.blood`: the window, the icon in the menu bar (`menu`), the background helper (`helper`), an image build (`image`), one virtual machine (`machine`), one job in the macOS sandbox (`local`), the start of one runner (`light`), unlocking what a job left (`unlock`), what Stoker does inside a macOS machine (`guest`), and the installation of macOS (`install`).
 
 ## Packages
 
@@ -10,7 +10,7 @@ Each package may only use the ones above it, and the compiler checks this.
 | --- | --- |
 | `core` | Rules and records: what the owner chose, what the helper saw, which runners to start, and how numbers read. It declares no capabilities, so it cannot reach files, the network or the clock, and every rule can be tested. |
 | `store` | The database: its versions, and every question that is asked of it. Its tests run on a database in memory. |
-| `engine` | Everything outside the program: GitHub and GitLab, the virtual machines, images, the Keychain and macOS. The helper's loop is here too. |
+| `engine` | Everything outside the program: GitHub and GitLab, the virtual machines, the macOS sandbox, images, the Keychain and macOS. The helper's loop is here too. |
 | `app` | The window and the menu bar. `menu.blood` is the icon and its panel, `model.blood` holds what it knows and what each click does, `shell.blood` the frame, `pages/` one file for each page, and `parts/` the pieces that pages share. |
 
 `tests/` holds the stand-ins for GitHub and GitLab and the test of the updater, `scripts/` what builds, checks, installs and releases, and `assets/` the icon.
@@ -22,7 +22,7 @@ The helper's loop doesn't know that GitHub, GitLab or Linux exist. It asks two f
 | File | What it stands for | Drivers |
 | --- | --- | --- |
 | `forge.blood` | A service that jobs come from: which jobs wait, signing a runner up and off, and how a job ended | `github.blood`, `gitlab.blood` |
-| `sandbox.blood` | A place that a job runs in: starting it, looking at it, cancelling its job, and deleting it with everything in it | `linux.blood`, `macos.blood` |
+| `sandbox.blood` | A place that a job runs in: starting it, looking at it, cancelling its job, and deleting it with everything in it | `linux.blood`, `macos.blood`, `local.blood` |
 
 A driver is a namespace with the functions that its file matches on. To add one, write that namespace, add its name to `core.Service` or `core.Place`, and the compiler lists every question that it still has to answer.
 
@@ -86,6 +86,21 @@ A new Xcode or a changed script only makes the second layer again. **Prepare aga
 A macOS machine has no network. Its network card leads nowhere, and `stoker guest`, which macOS starts inside the machine, offers a proxy there. Each connection goes over a virtual socket to `door.blood` on the Mac, which looks up the name itself and connects only to addresses on the internet. So a job reaches neither the Mac nor the local network, and also not when it becomes root. macOS and most programs use the proxy by themselves. A program that ignores it has no connection.
 
 The runner starts in the session of the user that macOS logs in, because signing and opening windows only work there.
+
+## The macOS sandbox
+
+Each repository says where its `stoker-macos` jobs run: in a macOS machine, or in the place `MacSandbox`, which needs no image. There a job runs on the Mac itself, as the user, but in Apple's sandbox. `local.blood` has the rules, and each part closes one way out:
+
+- **Files.** The job has a folder of its own, `/Users/Shared/Stoker-<user>/<runner>`, with its own home and temporary folder. It writes almost nowhere else, and cannot read the homes of people.
+- **Network.** The rules open one port, to the same proxy that macOS machines use (`door.blood`). It only lets the job reach the internet and the server that the job came from.
+- **Keychains.** macOS keeps which keychains are open for each security session, and signing needs the service that can close them all. So launchd starts every job in a session of its own.
+- **Processes.** The rules carry a random name that only this job has. Stoker asks macOS which processes have it, so it also finds those that hide. The job gets its token only after Stoker has found it this way.
+
+At the end, Stoker ends all of these processes and deletes the folder. The job may have locked files or left links to yours, so `unlock.m` opens what is locked and follows no link. The process that watches over a job (`local`) outlives the helper. When it is gone too, the next helper cleans up.
+
+`hdiutil create -srcfolder` attaches the image that it makes, and the service for that could also eject your disks. So a job never gets it. In a job, `hdiutil` asks Stoker for the image, and Stoker runs Apple's `hdiutil` in a second sandbox. That one can attach images, but only open the volume with the image's name. `wish.blood` in `core` decides what a job may ask for.
+
+One way stays open. `codesign` asks a service of macOS for Apple's timestamp, and a job can give that service another address. It can send a request to your network that way, but not read the answer.
 
 ## Downloads that are kept
 

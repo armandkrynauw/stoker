@@ -1,0 +1,363 @@
+/// The Mac itself, for a job that needs macOS. The job runs in Apple's sandbox, in a folder of its own, and reaches the network
+/// only through Stoker's door. A process of its own (`local`) watches over it, so a job outlives the helper that started it.
+namespace engine.local
+
+/// What the process of a job needs to know. It comes through a pipe, because it has a secret.
+@derive(std.Json)
+struct Task { script: str, secret: str, program: str, taken: str }
+
+/// The rules, which macOS keeps for the job and for all that it starts. The order counts: the last rule that fits wins.
+const RULES: str = r#"
+(version 1)
+(allow default)
+
+; Files. It writes only in its own folder, and reads nothing of the people on this Mac.
+(deny file-write*)
+(allow file-write* (subpath (param "JOB")) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper") (literal "/dev/ptmx") (regex #"^/dev/(fd/|ttys)"))
+(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/private/var/root") (literal "/Library/Keychains/System.keychain"))
+(allow file-read-metadata (subpath "/Users") (subpath "/private/tmp"))
+(deny file-read-metadata (subpath (param "HOME")))
+(allow file-read* file-read-metadata file-read-data (subpath (param "JOB")) (path-ancestors (param "JOB")))
+; Xcode and Swift insist on these in the user's temporary folder.
+(allow file-read-metadata (path-ancestors (string-append (param "TEMP") "/x")) (literal (string-append (param "TEMP") "/TemporaryItems")))
+(allow file-read* file-read-metadata file-read-data file-write*
+  (regex (string-append "^" (param "TEMP") "/swbuild\\.tmp\\."))
+  (regex (string-append "^" (param "TEMP") "/TemporaryItems/NSIRD_(xcodebuild|SWBBuildService|XCBBuildService|swift-build|swift-package|swift-test|swift-run|swift-driver)_")))
+
+; Services of macOS, which work outside of the sandbox and could do things for a job.
+(deny job-creation)
+(deny lsopen)
+(deny appleevent-send)
+(deny mach-lookup)
+(allow mach-lookup
+  (global-name (string-append "local.stoker.job." (param "MARK")))
+  (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent") (global-name "com.apple.TrustEvaluationAgent") (global-name "com.apple.SecurityServer")
+  (global-name "com.apple.SystemConfiguration.configd") (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.system.notification_center") (global-name "com.apple.system.logger") (global-name "com.apple.logd") (global-name "com.apple.bsd.dirhelper")
+  (xpc-service-name "com.apple.security.XPCTimeStampingService") (global-name "com.apple.security.XPCTimeStampingService"))
+
+; Other programs.
+(deny process-info*)
+(allow process-info* (target same-sandbox))
+(allow process-info-codesignature)
+(deny sysctl-read (sysctl-name-prefix "kern.procargs") (sysctl-name-prefix "kern.proc.all") (sysctl-name-prefix "kern.proc.uid"))
+(deny signal)
+(allow signal (target same-sandbox))
+
+; The network: Stoker's door, and nothing that listens on a file, such as Docker.
+(deny network-outbound (remote unix-socket))
+(allow network-outbound (remote unix-socket (subpath (param "JOB"))))
+(deny network-outbound (remote ip))
+(allow network-outbound (remote ip (string-append "localhost:" (param "PORT"))))
+"#
+
+/// What may be done besides `RULES` while Stoker makes a disk image for a job: attach an image, and fill the one volume that
+/// gets its name. The job itself never gets this, because `diskarbitrationd` could also eject the disks of the user.
+const IMAGE_RULES: str = r#"
+(allow mach-lookup (global-name "com.apple.system.hdiejectd.xpc") (global-name "com.apple.system.hdiejectd") (global-name "com.apple.DiskArbitration.diskarbitrationd"))
+(allow file-read* file-write* file-ioctl (regex #"^/dev/r?disk[0-9]+(s[0-9]+)?$"))
+(allow file-read-metadata (literal "/Volumes"))
+(allow file-read* file-read-metadata file-read-data file-write* (subpath (string-append "/Volumes/" (param "VOLUME"))))
+"#
+
+/// Stands in for `hdiutil` in a job. `create -srcfolder` attaches the image that it makes, which a job may not do, so this asks
+/// Stoker to make it. All else goes to the real one.
+const HDIUTIL: str = r#"#!/bin/bash
+real() { exec /usr/bin/hdiutil "${all[@]}"; }
+all=("$@")
+[ "$1" = create ] || real
+shift
+from= name= format= fs= size= key= over= out= quiet=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -srcfolder|-srcdir) [ -z "$from" ] || real; from=$2; shift ;;
+    -volname) name=$2; shift ;;
+    -format) format=$2; shift ;;
+    -fs) fs=$2; shift ;;
+    -size) size=$2; shift ;;
+    -imagekey) [ -z "$key" ] || real; key=$2; shift ;;
+    -ov) over=1 ;;
+    -quiet) quiet=1 ;;
+    -verbose|-debug|-nospotlight|-noanyowners|-noscrub|-atomic) ;;
+    -*) real ;;
+    *) out=$1 ;;
+  esac
+  shift
+done
+[ -n "$from" ] && [ -n "$out" ] || real
+whole() { (cd "$(dirname "$1")" && echo "$(pwd -P)/$(basename "$1")"); }
+from=$(whole "$from") && out=$(whole "$out") || exit 1
+[ -n "$name" ] || { name=$(basename "$from"); name=${name%.app}; }
+# Another job may be making an image with the same name, so 75 is worth another try.
+for try in {1..15}; do
+  ask="$(dirname "$0")/../ask/$$$RANDOM$try"
+  printf '%s\n' "$name" "$from" "$out" "$format" "$fs" "$size" "$key" "$over" > "$ask.new" && mv "$ask.new" "$ask.ask" || exit 1
+  while [ ! -e "$ask.done" ]; do sleep 0.2; done
+  code=$(cat "$ask.done"); [ "$code" = 75 ] || break
+  sleep 1
+done
+[ -n "$quiet" ] && [ "$code" = 0 ] || cat "$ask.log"
+exit "$code"
+"#
+
+/// Makes the image, inside its own sandbox. $1: what the job asked, without its ending. $2: why not, or empty. $3: the answer in that case.
+/// The rest: for `hdiutil`.
+const MAKE_IMAGE: str = r#"
+ask=$1 why=$2 code=$3; shift 3
+if [ -n "$why" ]; then echo "$why" > "$ask.log"; else /usr/bin/hdiutil create "$@" > "$ask.log" 2>&1 < /dev/null; code=$?; fi
+echo "$code" > "$ask.code" && mv "$ask.code" "$ask.done"
+"#
+
+/// Stands in for `mktemp` in a job. The real one ignores $TMPDIR and wants the user's own temporary folder, which is closed.
+const MKTEMP: str = r#"#!/bin/bash
+flags=() rest=() prefix=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -p*|--tmpdir*) exec /usr/bin/mktemp "${flags[@]}" "$@" ;;
+    -t) prefix=$2; shift ;;
+    -[dqu]*t) flags+=("${1%t}"); prefix=$2; shift ;;
+    -*) flags+=("$1") ;;
+    *) rest+=("$1") ;;
+  esac
+  shift
+done
+[ ${#rest[@]} = 0 ] && rest=("${TMPDIR%/}/${prefix:-tmp}.XXXXXXXXXX")
+exec /usr/bin/mktemp "${flags[@]}" "${rest[@]}"
+"#
+
+/// Makes the job's folder, which no other user may read. $1: where jobs have theirs. $2: the folder. $3: the runner's program.
+/// $4 and $5: `HDIUTIL` and `MKTEMP`.
+const PREPARE: str = r#"
+umask 077
+mkdir -p "$1"
+[ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || { echo "$1 belongs to somebody else." >&2; exit 1; }
+rm -rf "$2"
+# Without Preferences, macOS forgets which keychains the job wants to use, and says nothing.
+mkdir -p "$2"/{home/Library/Keychains,home/Library/Preferences,tmp,bin,ask} && cp -c "$3" "$2/program" || exit 1
+printf '%s' "$4" > "$2/bin/hdiutil"; printf '%s' "$5" > "$2/bin/mktemp"; chmod 755 "$2/bin/"{hdiutil,mktemp}
+xcode=$(xcode-select -p 2> /dev/null)
+path="$2/bin"
+for d in "$xcode/usr/bin" "$xcode/Toolchains/XcodeDefault.xctoolchain/usr/bin" /opt/homebrew/bin /opt/homebrew/sbin /usr/local/bin /usr/bin /bin /usr/sbin /sbin; do [ -d "$d" ] && path="$path:$d"; done
+# A login shell sets its path anew.
+printf 'export PATH="%s"\n' "$path" | tee "$2/home/.bash_profile" > "$2/home/.zprofile"
+echo "MODULE_CACHE_DIR = $2/tmp/ModuleCache.noindex" > "$2/home/stoker.xcconfig"
+echo "$path"
+echo "$(getconf DARWIN_USER_TEMP_DIR)"
+"#
+
+/// Checks that the sandbox is closed, and becomes the ticket's script. The secret is the first line of its input, and Stoker
+/// sends it only after it has found the job by its mark. $1: the job's folder. $2: a folder that must be closed.
+const BEGIN: str = r#"
+if ls "$2" > /dev/null 2>&1; then echo "macOS did not close the sandbox."; exit 1; fi
+IFS= read -r SECRET || exit 1
+PLACE=$1 PROGRAM=$1/program; cd || exit 1
+"#
+
+/// Deletes the job's folder, also what the job has locked. An image that was being made is detached first. $1: the folder.
+/// $2: Stoker's own program. `chmod -N` would follow the job's links to files of the user, and wait forever for a pipe.
+const DELETE: str = r#"[ -e "$1" ] || exit 0
+hdiutil info | awk -v at="$1/" '/^image-path/ { sub(/^[^:]*: /, ""); ours = index($0, at) == 1 } ours && /^\/dev\/disk[0-9]+[ \t]/ { print $1; ours = 0 }' | while read -r disk; do hdiutil detach -force -quiet "$disk"; done
+"$2" unlock "$1"; rm -rf "$1" 2> /dev/null; [ ! -e "$1" ] || { ls -ld "$1" >&2; exit 1; }"#
+
+/// Where jobs have their folders. It is not in the user's home, because the sandbox closes that, and GitHub's runner
+/// wants to list every folder above its own.
+fn root() -> str needs { std.sys.Process } fails { engine.Trouble } { "/Users/Shared/Stoker-${engine.run("/usr/bin/id", ["-u"])?.trim()}" }
+
+fn path_of(name: str, file: str) -> str needs { std.sys.Env } { "${engine.machine_dir(name)}/$file" }
+
+fn mark_of(name: str) -> str needs { engine.World } { (std.sys.Fs.read_text(path_of(name, "mark")) ?? "").trim() }
+
+/// Whether the place with this name is one of these.
+pub fn is_here(name: str) -> bool needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.exists(path_of(name, "mark")) ?? false }
+
+/// Only gives the job its mark. The rest waits for the ticket. `own` is the `host:port` of the server that the job comes from.
+pub fn launch(name: str, own: str) needs { engine.World } fails { engine.Trouble } {
+    clear(name)
+    try {
+        std.sys.Fs.make_dir_all(engine.machine_dir(name))?
+        let mark = engine.run("/usr/bin/uuidgen", [])?.trim().replace("-", "").lower()
+        std.sys.write_text(path_of(name, "own"), own)?
+        std.sys.write_text(path_of(name, "mark"), mark)?
+    } catch { _ => fail engine.trouble("Could not make a folder for the job.") }
+}
+
+/// How launchd starts the process that watches over a job.
+@derive(std.Json)
+struct Agent { Label: str, ProgramArguments: Vec<str>, EnvironmentVariables: std.Map<str, str>, StandardErrorPath: str, SessionCreate: bool = true, RunAtLoad: bool = true, ProcessType: str = "Interactive" }
+
+fn label(name: str) -> str { "app.stoker.job.$name" }
+fn domain() -> str needs { std.sys.Process } fails { engine.Trouble } { "gui/${engine.run("/usr/bin/id", ["-u"])?.trim()}" }
+
+/// Starts the process that watches over the job, and waits until the job's runner is there. launchd starts it, because only
+/// launchd can give it a security session of its own. Without one a job could lock the keychains of the user, or make macOS
+/// ask for a password. The ticket goes through a pipe, so its secret is in no file.
+pub fn light(name: str, t: engine.Ticket) needs { engine.World } fails { engine.Trouble } {
+    let task = Task { script: t.script.clone(), secret: t.secret.clone(), program: "${engine.home()}/tools/${t.program}", taken: t.taken.clone() }
+    let agent = Agent { Label: label(name), ProgramArguments: [engine.self_path(), "local", name.clone()], EnvironmentVariables: std.Map.new(), StandardErrorPath: path_of(name, "host.log") }
+    if std.sys.Env.var("STOKER_HOME") is .Some(at) { agent.EnvironmentVariables.insert("STOKER_HOME", at.clone()) }
+    engine.save(path_of(name, "agent.plist"), agent)
+    let _ = engine.run("/bin/sh", ["-c", "mkfifo -m 600 \"$$2\" && plutil -convert xml1 \"$$0\" && launchctl bootstrap \"$$1\" \"$$0\"", path_of(name, "agent.plist"), domain()?, path_of(name, "ticket")])?
+    let _ = engine.run_secret("/bin/sh", ["-c", "cat > \"$$0\"", path_of(name, "ticket")], std.json.encode(task), 20)?
+    for _ in 0..200 {
+        if std.sys.Fs.exists(path_of(name, "use")) ?? false { return }
+        if std.sys.Fs.exists(path_of(name, "ended")) ?? false { break }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    fail engine.trouble("macOS did not start the job. ${engine.last_line(std.sys.Fs.read_text(path_of(name, "host.log")) ?? "")}")
+}
+
+/// Watches over one job, and stays after its end until the helper has seen that and ends it.
+pub fn watch_over(name: str) -> u8 needs { engine.World, engine.Network, std.sys.Stdio } {
+    let at = path_of(name, "held")
+    let held = try { std.sys.Fs.open(at, .ReadWriteCreateNoFollow)? } catch { std.sys.IoError { .. } => return 1u8 }
+    defer std.sys.Fs.close_quiet(move held)
+    try { std.sys.Fs.lock(held, .ExclusiveNonBlocking)?; std.sys.Fs.truncate(held, 0)?; std.sys.Fs.write_all(held, std.bytes.of_str(engine.run("/bin/sh", ["-c", "echo $$PPID"])?.trim()))? } catch { _ => return 1u8 }
+    let mark = mark_of(name)
+    let why = try { run_job(name)?; "" } catch { engine.Trouble { said } => said.clone() }
+    if !why.is_empty() { std.sys.Stdio.eprintln(why) }
+    let left = tidy(name, mark)
+    if !left.is_empty() { std.sys.Stdio.eprintln(left) }
+    std.sys.write_text(path_of(name, "ended"), "") ?? ()
+    while std.sys.Fs.exists(at) ?? false { std.sys.Clock.sleep(std.time.seconds(1)) }
+    0u8
+}
+
+fn run_job(name: str) needs { engine.World, engine.Network } fails { engine.Trouble } {
+    let task = try { std.json.decode<Task>(std.sys.Fs.read_text(path_of(name, "ticket"))?)? } catch { _ => fail engine.trouble("The job came without a ticket.") }
+    let folder = "${root()?}/$name"
+    let made = engine.run("/bin/bash", ["-c", PREPARE, "prepare", root()?, folder.clone(), task.program.clone(), HDIUTIL, MKTEMP])?.lines()
+    if made.len() != 2 { fail engine.trouble("Could not prepare the job's folder.") }
+    let door = engine.open_door()?
+    defer engine.close(move door)
+    let port = std.sys.Net.local_port(door) ?? 0
+    let own = std.sys.Fs.read_text(path_of(name, "own")) ?? ""
+    scope {
+        let open = fork { engine.keep_door(door, own) }
+        let why = try { obey(name, task, folder, made[0], "/private/${std.text.trim_matches(made[1], "/")}", port)?; "" } catch { engine.Trouble { said } => said.clone() }
+        std.tasks.Task.cancel(move open)
+        if !why.is_empty() { fail engine.trouble(why) }
+    }
+}
+
+/// Runs the ticket's script in the sandbox until it ends.
+fn obey(name: str, task: Task, folder: str, path: str, temp: str, port: u16) needs { engine.World } fails { engine.Trouble } {
+    let mark = mark_of(name)
+    let home = std.sys.Env.var("HOME") ?? ""
+    let door = "http://127.0.0.1:$port"
+    let user = engine.run("/usr/bin/id", ["-un"])?.trim()
+    let closed: Vec<str> = []
+    for (key, value) in [("JOB", folder.clone()), ("HOME", home.clone()), ("MARK", mark.clone()), ("PORT", "$port"), ("TEMP", temp.clone())] { closed.push("-D"); closed.push("$key=$value") }
+    let cmd = std.sys.command("/usr/bin/sandbox-exec")
+    cmd.args = closed.clone()
+    for a in ["-p", RULES, "/bin/bash", "-c", "$BEGIN${task.script}", "job", folder.clone(), home.clone()] { cmd.args.push(a.clone()) }
+    cmd.cwd = folder.clone()
+    cmd.env = .Some([
+        "HOME=$folder/home", "CFFIXED_USER_HOME=$folder/home", "TMPDIR=$folder/tmp/", "PATH=$path", "USER=$user", "LOGNAME=$user", "SHELL=/bin/bash", "LANG=en_US.UTF-8"
+        "GIT_CONFIG_NOSYSTEM=1", "CLANG_MODULE_CACHE_PATH=$folder/tmp/ModuleCache.noindex", "XCODE_XCCONFIG_FILE=$folder/home/stoker.xcconfig"
+        "HTTPS_PROXY=$door", "HTTP_PROXY=$door", "ALL_PROXY=$door", "https_proxy=$door", "http_proxy=$door", "all_proxy=$door"
+    ])
+    let asked: Vec<str> = []
+    try {
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .File { path: path_of(name, "runner.log") }, stderr: .MergeStdout, own_group: true, reset_sigpipe: true, detached: true })?
+        std.sys.write_text(path_of(name, "pid"), "${child.pid()}") ?? ()
+        // Nothing runs that could not be found again, so the job only gets its secret now.
+        let known = for _ in 0..100 { if measure(name, mark) > 0 { break true }; std.sys.Clock.sleep(std.time.millis(50)) } else { false }
+        if known { child.write_all(std.bytes.of_str("${task.secret}\n")) ?? () }
+        child.close_stdin()
+        // Without its folder, Stoker was deleted and nobody waits for the job.
+        while known && !has_ended(mut child) && (std.sys.Fs.exists(engine.machine_dir(name)) ?? true) {
+            std.sys.Clock.sleep(std.time.seconds(1))
+            let _ = measure(name, mark)
+            make_images(folder, closed, mut asked)
+            // What the job wrote is only read inside its sandbox, since it could be a link to a file of the user.
+            let said = engine.run("/usr/bin/sandbox-exec", closed_in(closed, engine.macos.LISTEN, folder), 5) ?? ""
+            if !said.is_empty() { std.sys.Fs.write_atomic(path_of(name, "heard"), said) ?? () }
+            if !(std.sys.Fs.exists(path_of(name, "taken")) ?? true) && (std.sys.Fs.read_text(path_of(name, "runner.log")) ?? "").contains(task.taken) { std.sys.write_text(path_of(name, "taken"), "") ?? () }
+        }
+        child.abort()
+        if !known { fail engine.trouble("Stoker did not find the job by its mark, so it did not start it. ${engine.last_line(runner_log(name))}") }
+    } catch { std.sys.IoError { .. } => fail engine.trouble("macOS did not start the sandbox."), engine.Trouble { said } => fail engine.trouble(said) }
+}
+
+/// Makes the disk images that the job asked for since the last time. Each image is made on the side, so the job is still watched meanwhile.
+fn make_images(folder: str, closed: Vec<str>, mut asked: Vec<str>) needs { engine.World } {
+    for e in std.sys.Fs.list("$folder/ask") ?? [] {
+        let id = e.name.replace(".ask", "")
+        if !e.name.ends_with(".ask") || id.is_empty() || !core.is_digits(id) || asked.contains(id) || asked.len() >= 200 { continue }
+        asked.push(id.clone())
+        let ask = "$folder/ask/$id"
+        let wish = core.read_image_wish(engine.run("/usr/bin/sandbox-exec", closed_in(closed, "[ -f \"$$1\" ] && head -c 8000 \"$$1\"", "$ask.ask"), 5) ?? "")
+        let why = if wish is .Some(w) {
+            // The sandbox opens the volume with this name, so it must not be one that is there already.
+            if std.sys.Fs.exists("/Volumes/${w.volume}") ?? true { "A disk called \"${w.volume}\" is open on this Mac. Eject it, and run the job again." } else { "" }
+        } else { "Stoker cannot make this disk image. Its options or its name are not supported." }
+        let make: Vec<str> = ["-c", "cd /; nohup /usr/bin/sandbox-exec \"$$@\" > /dev/null 2>&1 < /dev/null &", "sh"]
+        for a in closed { make.push(a.clone()) }
+        let volume = if wish is .Some(w) { w.volume.clone() } else { "none" }
+        for a in ["-D", "VOLUME=$volume", "-p", "$RULES$IMAGE_RULES", "/bin/bash", "-c", MAKE_IMAGE, "image", ask.clone(), why.clone(), if wish is .Some(_) { "75" } else { "1" }] { make.push(a.clone()) }
+        if wish is .Some(w) { for a in w.options { make.push(a.clone()) } }
+        let _ = engine.run("/usr/bin/env", env_for(folder, make)) ?? ""
+    }
+}
+
+/// What `sandbox-exec` needs to run a script in the job's own sandbox. $1 of the script: `with`.
+fn closed_in(closed: Vec<str>, script: str, with: str) -> Vec<str> {
+    let all = closed.clone()
+    for a in ["-p", RULES, "/bin/bash", "-c", script.clone(), "sh", with.clone()] { all.push(a.clone()) }
+    all
+}
+
+/// Runs `sh` with the job's own home and temporary folder.
+fn env_for(folder: str, args: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = ["HOME=$folder/home", "CFFIXED_USER_HOME=$folder/home", "TMPDIR=$folder/tmp/", "/bin/sh"]
+    for a in args { all.push(a.clone()) }
+    all
+}
+
+fn has_ended(mut child: std.sys.IoChild) -> bool { try { child.try_wait()? is .Some(_) } catch { std.sys.IoError { .. } => true } }
+
+/// Saves what the job uses, and answers how many processes it has.
+fn measure(name: str, mark: str) -> i32 needs { engine.World } {
+    let sums: [u64; 2] = [0, 0]
+    let count = engine.Marks.marked(std.bytes.of_str(mark), mut sums)
+    if count > 0 { std.sys.Fs.write_atomic(path_of(name, "use"), "${sums[0]}\n${sums[1]}\n") ?? () }
+    count
+}
+
+/// Ends all that the job started and deletes its folder. Answers what did not work, or nothing.
+fn tidy(name: str, mark: str) -> str needs { engine.World } {
+    let left = engine.Marks.end_marked(std.bytes.of_str(mark))
+    if left > 0 { return "$left processes of the job did not end." }
+    try { let _ = engine.run("/bin/bash", ["-c", DELETE, "delete", "${root()?}/$name", engine.self_path()], 120)?; "" } catch { engine.Trouble { said } => "The job's folder was not deleted. $said" }
+}
+
+pub fn look_at(name: str) -> Option<engine.Look> needs { engine.World } {
+    let ended = std.sys.Fs.exists(path_of(name, "ended")) ?? false
+    .Some(engine.Look { ended, taken: std.sys.Fs.exists(path_of(name, "taken")) ?? false, use: use_of(name) ?? engine.Use { cpu_usec: 0, memory_kb: 0 } })
+}
+
+pub fn use_of(name: str) -> Option<engine.Use> needs { engine.World } {
+    let lines = (std.sys.Fs.read_text(path_of(name, "use")) ?? "").lines()
+    if lines.len() < 2 { return .None }
+    .Some(engine.Use { cpu_usec: std.num.parse_u64(lines[0]) ?? 0, memory_kb: std.num.parse_u64(lines[1]) ?? 0 })
+}
+
+pub fn heard(name: str) -> str needs { std.sys.Fs, std.sys.Env } { std.sys.Fs.read_text(path_of(name, "heard")) ?? "" }
+
+pub fn runner_log(name: str) -> str needs { engine.World } { std.sys.Fs.read_text(path_of(name, "runner.log")) ?? "" }
+
+/// Asks the runner to cancel its job.
+pub fn cancel(name: str) needs { engine.World } {
+    let pid = std.num.parse_u64((std.sys.Fs.read_text(path_of(name, "pid")) ?? "").trim()) ?? 0
+    if pid > 1 && engine.alive(name) && !(std.sys.Fs.exists(path_of(name, "ended")) ?? true) { let _ = engine.run("/bin/kill", ["-TERM", "$pid"]) ?? "" }
+}
+
+/// Ends the job with all that it started, also when the process that watched over it is gone. What could not be deleted
+/// keeps its mark, so that the helper tries again.
+pub fn clear(name: str) needs { engine.World } {
+    let _ = engine.turn_off(name)
+    if is_here(name) { try { let _ = engine.run("/bin/launchctl", ["bootout", "${domain()?}/${label(name)}"])? } catch { engine.Trouble { .. } => () } }
+    if is_here(name) && !tidy(name, mark_of(name)).is_empty() { return }
+    std.sys.Fs.remove_tree(engine.machine_dir(name)) ?? ()
+}

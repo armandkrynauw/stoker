@@ -5,7 +5,10 @@ namespace store
 struct SettingsRow { max_runners: u64, on_battery: bool, keep_awake: bool, paused: bool, look: str, menu_bar: bool }
 
 @derive(sql.Row)
-struct RepoRow { id: str, connection: u64, number: u64, name: str, ready: u64, cpus: u64, memory_gb: u64, macos: bool }
+struct RepoRow { id: str, connection: u64, number: u64, name: str, ready: u64, cpus: u64, memory_gb: u64, macos: u64 }
+
+/// How the place of a repository's macOS jobs is kept: 0 for none, 1 for a machine, and 2 for the sandbox.
+fn kind_of(macos: Option<core.Place>) -> u64 { match macos { .None => 0, .Some(.MacSandbox) => 2, .Some(_) => 1 } }
 
 @derive(sql.Row)
 struct ConnectionRow { id: u64, service: str, server: str }
@@ -22,7 +25,7 @@ pub fn config() -> core.Config needs { sql.Db } fails { sql.Error } {
     }
     c.connections = [core.Connection { id: r.id, service: if r.service == "gitlab" { .GitLab } else { .GitHub }, server: r.server.clone() } for r in sql"select id, service, server from connections order by id".query_as<ConnectionRow>()?]
     for r in sql"select id, connection, number, name, ready, cpus, memory_gb, macos from projects order by place".query_as<RepoRow>()? {
-        c.repos.push(core.Repo { id: r.id.clone(), connection: r.connection, number: r.number, name: r.name.clone(), ready: r.ready, cpus: r.cpus, memory_gb: r.memory_gb, macos: r.macos })
+        c.repos.push(core.Repo { id: r.id.clone(), connection: r.connection, number: r.number, name: r.name.clone(), ready: r.ready, cpus: r.cpus, memory_gb: r.memory_gb, macos: match r.macos { 0 => .None, 1 => .Some(.Mac), _ => .Some(.MacSandbox) } })
     }
     c
 }
@@ -36,7 +39,7 @@ pub fn keep_config(c: core.Config) needs { sql.Db } fails { sql.Error } {
         for n in c.connections { let _ = tx.exec(sql"insert into connections (id, service, server) values (${n.id}, ${match n.service { .GitHub => "github", .GitLab => "gitlab" }}, ${n.server})")? }
         for i in 0..c.repos.len() {
             let r = c.repos[i].clone()
-            let _ = tx.exec(sql"insert into projects (id, connection, number, name, place, ready, cpus, memory_gb, macos) values (${r.id}, ${r.connection}, ${r.number}, ${r.name}, $i, ${r.ready}, ${r.cpus}, ${r.memory_gb}, ${r.macos})")?
+            let _ = tx.exec(sql"insert into projects (id, connection, number, name, place, ready, cpus, memory_gb, macos) values (${r.id}, ${r.connection}, ${r.number}, ${r.name}, $i, ${r.ready}, ${r.cpus}, ${r.memory_gb}, ${kind_of(r.macos)})")?
         }
     })?
 }
